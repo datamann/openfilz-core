@@ -1537,3 +1537,14 @@ make clean
 # Start fresh
 make up
 ```
+
+
+### User-supplied AI base URLs
+
+Personal OPENAI_COMPATIBLE providers require an administrator-approved exact base URL. Set
+`OPENFILZ_AI_ALLOWED_BASE_URLS` (comma separated), or Helm `ai.allowedBaseUrls`, for example
+`https://api.mistral.ai/v1,http://ollama:11434/v1`. The default is empty, rejecting custom targets.
+This also applies to stored settings, connection tests and model listings. Built-in providers and
+server-level model configuration are unchanged. Only approve services you trust: enforce outbound
+network restrictions for DNS rebinding and redirects as well. Existing BYOK installations must
+configure this allowlist before upgrading.

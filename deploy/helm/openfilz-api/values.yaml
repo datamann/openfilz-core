@@ -190,6 +190,7 @@ mcp:
 # Set ai.active to true and configure an LLM provider to enable AI features.
 # Requires PostgreSQL with pgvector extension.
 ai:
+  allowedBaseUrls: ""
   # @param ai.active Enable the AI feature (embeddings, insights, smart filing, chat)
   active: false
   # -- Recommended setup: ONE model pair, bring your own model and key (needs ai.active — the

@@ -229,6 +229,8 @@ spec:
             {{- end }}
             {{- if .Values.ai.active }}
             # --- AI Document Chat ---
+            - name: OPENFILZ_AI_ALLOWED_BASE_URLS
+              value: {{ .Values.ai.allowedBaseUrls | default "" | quote }}
             - name: OPENFILZ_AI_ACTIVE
               value: "true"
             # Chat assistant kill switch: false keeps insights / smart filing / by-kind

@@ -268,6 +268,7 @@ openfilz:
 
   # AI Document Chat Configuration
   ai:
+    allowed-base-urls: ${OPENFILZ_AI_ALLOWED_BASE_URLS:}
     active: false  # Set to true to enable AI chat features
     # ONE model pair — the recommended setup (bring your own model and key):
     #   OPENFILZ_AI_MODEL=provider:model     OPENFILZ_AI_API_KEY=<the provider's key>

@@ -9,7 +9,7 @@ package org.openfilz.dms.service.ai;
  * hands the answer back to the user, so a deployment that shares its network with other services
  * needs a say in where they may go.
  * <p>
- * The core rule ({@link SchemeOnlyAiBaseUrlPolicy}) only asks for {@code http} or {@code https}; a
+ * The core rule ({@link SchemeOnlyAiBaseUrlPolicy}) requires an administrator-approved exact base URL; a
  * {@code @Primary} bean replaces it. An implementation may resolve the host: callers run it on a
  * blocking-friendly scheduler, never on an event loop.
  */
