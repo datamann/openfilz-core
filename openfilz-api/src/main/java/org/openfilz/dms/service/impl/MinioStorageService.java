@@ -200,57 +200,40 @@ public class MinioStorageService implements StorageService {
      * Uploads a FilePart to MinIO using piped streams, storing it under the given objectName.
      */
     private Mono<String> uploadToObject(String objectName, FilePart filePart) {
-        PipedInputStream pipedInputStream = new PipedInputStream(pipedBufferSize);
-        PipedOutputStream pipedOutputStream;
-        try {
-            pipedOutputStream = new PipedOutputStream(pipedInputStream);
-        } catch (IOException e) {
-            log.error("Failed to create PipedOutputStream", e);
-            return Mono.error(e);
-        }
+        return uploadData(objectName, filePart.content(), FileUtils.getContentType(filePart), true)
+                .thenReturn(objectName);
+    }
 
-        DataBufferUtils.write(filePart.content(), pipedOutputStream)
-                .doOnError(e -> {
-                    log.error("Error writing file content to PipedOutputStream for {}", objectName, e);
-                    try {
-                        pipedOutputStream.close();
-                    } catch (IOException ignored) {
-                    }
-                })
-                .doOnComplete(() -> {
-                    log.debug("Finished writing file content to PipedOutputStream for {}", objectName);
-                    try {
-                        pipedOutputStream.close();
-                    } catch (IOException e) {
-                        log.warn("Error closing PipedOutputStream for {}: {}", objectName, e.getMessage());
-                    }
-                })
-                .subscribeOn(Schedulers.boundedElastic())
-                .subscribe();
+    /** Stage the complete input before publishing it: a failed producer must never look like EOF. */
+    private Mono<Long> uploadData(String objectName, Flux<DataBuffer> data, String contentType, boolean retain) {
+        return Mono.usingWhen(
+                Mono.fromCallable(() -> java.nio.file.Files.createTempFile("openfilz-minio-", ".upload"))
+                        .subscribeOn(Schedulers.boundedElastic()),
+                path -> DataBufferUtils.write(data, path, java.nio.file.StandardOpenOption.WRITE,
+                                java.nio.file.StandardOpenOption.TRUNCATE_EXISTING)
+                        .then(Mono.fromCallable(() -> {
+                            long length = java.nio.file.Files.size(path);
+                            try (var input = java.nio.file.Files.newInputStream(path)) {
+                                var builder = PutObjectArgs.builder()
+                                        .bucket(minioProperties.getBucketName()).object(objectName)
+                                        .stream(input, length, -1)
+                                        .contentType(contentType != null ? contentType : APPLICATION_OCTET_STREAM_VALUE);
+                                if (retain) builder.retention(objectLock());
+                                minioClient.putObject(builder.build());
+                            }
+                            return length;
+                        }).subscribeOn(Schedulers.boundedElastic())),
+                this::deleteStagedUpload);
+    }
 
-        return Mono.fromCallable(() -> {
-                    log.info("Starting MinIO putObject for {}", objectName);
-                    String contentType = FileUtils.getContentType(filePart);
-                    PutObjectArgs args = PutObjectArgs.builder()
-                            .bucket(minioProperties.getBucketName())
-                            .object(objectName)
-                            .retention(objectLock())
-                            .stream(pipedInputStream, -1, PutObjectArgs.MIN_MULTIPART_SIZE)
-                            .contentType(contentType != null ? contentType : APPLICATION_OCTET_STREAM_VALUE)
-                            .build();
-                    minioClient.putObject(args);
-                    log.info("Successfully uploaded {} to MinIO bucket {}", objectName, minioProperties.getBucketName());
-                    return objectName;
-                })
-                .subscribeOn(Schedulers.boundedElastic())
-                .doOnTerminate(() -> {
-                    try {
-                        pipedInputStream.close();
-                    } catch (IOException e) {
-                        log.warn("Error closing PipedInputStream for {}: {}", objectName, e.getMessage());
-                    }
-                })
-                .doOnError(e -> log.error("Failed to upload {} to MinIO", objectName, e));
+    private Mono<Void> deleteStagedUpload(java.nio.file.Path path) {
+        return Mono.fromRunnable(() -> {
+            try {
+                java.nio.file.Files.deleteIfExists(path);
+            } catch (IOException e) {
+                throw new StorageException("Could not clean staged upload", e);
+            }
+        }).subscribeOn(Schedulers.boundedElastic()).then();
     }
 
     @Override
@@ -348,133 +331,15 @@ public class MinioStorageService implements StorageService {
 
     @Override
     public Mono<Long> appendData(String storagePath, Flux<DataBuffer> data, long offset) {
-        // Store this chunk as a separate object with offset in the name
         String chunkObjectName = storagePath + ".chunk." + String.format("%020d", offset);
-
-        // Use PipedInputStream/PipedOutputStream for streaming without loading all data into memory
-        PipedInputStream pipedInputStream = new PipedInputStream(pipedBufferSize);
-        PipedOutputStream pipedOutputStream;
-        try {
-            pipedOutputStream = new PipedOutputStream(pipedInputStream);
-        } catch (IOException e) {
-            log.error("Failed to create PipedOutputStream for TUS chunk", e);
-            return Mono.error(e);
-        }
-
-        // Track bytes written
-        AtomicLong bytesWritten = new AtomicLong(0);
-
-        // Write data from Flux to PipedOutputStream (runs in separate thread)
-        DataBufferUtils.write(data, pipedOutputStream)
-                .doOnNext(DataBufferUtils::release)
-                .doOnError(e -> {
-                    log.error("Error writing TUS chunk to PipedOutputStream for {}", chunkObjectName, e);
-                    try {
-                        pipedOutputStream.close();
-                    } catch (IOException ignored) {
-                    }
-                })
-                .doOnComplete(() -> {
-                    log.debug("Finished writing TUS chunk to PipedOutputStream for {}", chunkObjectName);
-                    try {
-                        pipedOutputStream.close();
-                    } catch (IOException e) {
-                        log.warn("Error closing PipedOutputStream for {}: {}", chunkObjectName, e.getMessage());
-                    }
-                })
-                .subscribeOn(Schedulers.boundedElastic())
-                .subscribe(dataBuffer -> bytesWritten.addAndGet(dataBuffer.readableByteCount()));
-
-        // Upload to MinIO using streaming
-        return Mono.fromCallable(() -> {
-                    log.debug("Starting MinIO putObject for TUS chunk {}", chunkObjectName);
-                    PutObjectArgs args = PutObjectArgs.builder()
-                            .bucket(minioProperties.getBucketName())
-                            .object(chunkObjectName)
-                            .stream(pipedInputStream, -1, PutObjectArgs.MIN_MULTIPART_SIZE)
-                            .contentType(APPLICATION_OCTET_STREAM_VALUE)
-                            .build();
-                    minioClient.putObject(args);
-
-                    // Get the actual size from MinIO after upload
-                    StatObjectResponse stat = minioClient.statObject(
-                            StatObjectArgs.builder()
-                                    .bucket(minioProperties.getBucketName())
-                                    .object(chunkObjectName)
-                                    .build());
-                    long chunkSize = stat.size();
-                    log.debug("Stored TUS chunk {} ({} bytes) to MinIO", chunkObjectName, chunkSize);
-                    return offset + chunkSize;
-                })
-                .subscribeOn(Schedulers.boundedElastic())
-                .doOnTerminate(() -> {
-                    try {
-                        pipedInputStream.close();
-                    } catch (IOException e) {
-                        log.warn("Error closing PipedInputStream for {}: {}", chunkObjectName, e.getMessage());
-                    }
-                })
-                .doOnError(e -> log.error("Failed to store TUS chunk {} to MinIO", chunkObjectName, e));
+        return uploadData(chunkObjectName, data, APPLICATION_OCTET_STREAM_VALUE, false)
+                .map(length -> offset + length);
     }
 
     @Override
     public Mono<Void> saveData(String storagePath, Flux<DataBuffer> data) {
-        // Use PipedInputStream/PipedOutputStream for streaming without loading all data into memory
-        PipedInputStream pipedInputStream = new PipedInputStream(pipedBufferSize);
-        PipedOutputStream pipedOutputStream;
-        try {
-            pipedOutputStream = new PipedOutputStream(pipedInputStream);
-        } catch (IOException e) {
-            log.error("Failed to create PipedOutputStream for saveData", e);
-            return Mono.error(e);
-        }
-
-        // Write data from Flux to PipedOutputStream (runs in separate thread)
-        DataBufferUtils.write(data, pipedOutputStream)
-                .doOnNext(DataBufferUtils::release)
-                .doOnError(e -> {
-                    log.error("Error writing data to PipedOutputStream for {}", storagePath, e);
-                    try {
-                        pipedOutputStream.close();
-                    } catch (IOException ignored) {
-                    }
-                })
-                .doOnComplete(() -> {
-                    log.debug("Finished writing data to PipedOutputStream for {}", storagePath);
-                    try {
-                        pipedOutputStream.close();
-                    } catch (IOException e) {
-                        log.warn("Error closing PipedOutputStream for {}: {}", storagePath, e.getMessage());
-                    }
-                })
-                .subscribeOn(Schedulers.boundedElastic())
-                .subscribe();
-
-        // Upload to MinIO using streaming
-        return Mono.<Void>fromRunnable(() -> {
-                    try {
-                        log.debug("Starting MinIO putObject for {}", storagePath);
-                        PutObjectArgs args = PutObjectArgs.builder()
-                                .bucket(minioProperties.getBucketName())
-                                .object(storagePath)
-                                .stream(pipedInputStream, -1, PutObjectArgs.MIN_MULTIPART_SIZE)
-                                .contentType(APPLICATION_OCTET_STREAM_VALUE)
-                                .build();
-                        minioClient.putObject(args);
-                        log.debug("Saved data to MinIO: {}", storagePath);
-                    } catch (Exception e) {
-                        log.error("Error saving data to MinIO: {}", storagePath, e);
-                        throw new StorageException("MinIO saveData failed", e);
-                    }
-                })
-                .subscribeOn(Schedulers.boundedElastic())
-                .doOnTerminate(() -> {
-                    try {
-                        pipedInputStream.close();
-                    } catch (IOException e) {
-                        log.warn("Error closing PipedInputStream for {}: {}", storagePath, e.getMessage());
-                    }
-                });
+        return uploadData(storagePath, data, APPLICATION_OCTET_STREAM_VALUE, false)
+                .onErrorMap(e -> new StorageException("MinIO saveData failed", e)).then();
     }
 
     @Override

@@ -297,11 +297,17 @@ class MinioStorageServiceTest {
     }
 
     @Test
+    void failedInputNeverPublishesAPartialChunk() {
+        Flux<DataBuffer> failed = Flux.concat(dataFlux("partial"),
+                Flux.error(new IllegalStateException("input failed")));
+        StepVerifier.create(service.appendData("_tus/u1.bin", failed, 0))
+                .expectErrorMessage("input failed").verify();
+        verifyNoInteractions(minioClient);
+    }
+
+    @Test
     void appendData_storesChunkAndReturnsNewOffset() throws Exception {
         when(minioClient.putObject(any(PutObjectArgs.class))).thenReturn(mock(ObjectWriteResponse.class));
-        StatObjectResponse stat = mock(StatObjectResponse.class);
-        when(stat.size()).thenReturn(5L);
-        when(minioClient.statObject(any(StatObjectArgs.class))).thenReturn(stat);
 
         StepVerifier.create(service.appendData("_tus/u1.bin", dataFlux("hello"), 10L))
                 .expectNext(15L)
