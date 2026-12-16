@@ -1013,6 +1013,16 @@ The AI migrations (`V1_4__add_ai_support.sql`, `V1_5__add_embedding_registry.sql
 | `ai_embedding_registry` | Records which embedding model produced the stored vectors (one-time deployment decision, enforced at startup) |
 | `user_ai_settings` | Per-user BYOK chat-LLM overrides (provider, model, AES-256-GCM-encrypted API key) |
 
+### User-supplied AI base URLs
+
+Personal OPENAI_COMPATIBLE providers require an administrator-approved exact base URL. Set
+`OPENFILZ_AI_ALLOWED_BASE_URLS` (comma separated), or Helm `ai.allowedBaseUrls`, for example
+`https://api.mistral.ai/v1,http://ollama:11434/v1`. The default is empty, rejecting custom targets.
+This also applies to stored settings, connection tests and model listings. Built-in providers and
+server-level model configuration are unchanged. Only approve services you trust: enforce outbound
+network restrictions for DNS rebinding and redirects as well. Existing BYOK installations must
+configure this allowlist before upgrading.
+
 ### Document insights & smart filing
 
 Two optional layers on top of the AI feature (both need `OPENFILZ_AI_ACTIVE=true`):
