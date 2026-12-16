@@ -55,6 +55,7 @@ public class DocumentVersionServiceImpl implements DocumentVersionService, UserI
     private final ObjectProvider<ChecksumService> checksumServiceProvider;
     /** C2 — a restored version is new current content, so it earns its own ledger entry. */
     private final DocumentIntegrityService documentIntegrityService;
+    private final org.openfilz.dms.service.quota.StorageQuotaService storageQuotaService;
 
     @Value("${openfilz.calculate-checksum:false}")
     private Boolean calculateChecksum;
@@ -63,7 +64,8 @@ public class DocumentVersionServiceImpl implements DocumentVersionService, UserI
                                       AuditService auditService, MetadataPostProcessor metadataPostProcessor,
                                       TransactionalOperator tx, JsonUtils jsonUtils,
                                       ObjectProvider<ChecksumService> checksumServiceProvider,
-                                      DocumentIntegrityService documentIntegrityService) {
+                                      DocumentIntegrityService documentIntegrityService,
+                                      org.openfilz.dms.service.quota.StorageQuotaService storageQuotaService) {
         this.documentDAO = documentDAO;
         this.storageService = storageService;
         this.auditService = auditService;
@@ -72,6 +74,7 @@ public class DocumentVersionServiceImpl implements DocumentVersionService, UserI
         this.jsonUtils = jsonUtils;
         this.checksumServiceProvider = checksumServiceProvider;
         this.documentIntegrityService = documentIntegrityService;
+        this.storageQuotaService = storageQuotaService;
     }
 
     @Override
@@ -98,7 +101,10 @@ public class DocumentVersionServiceImpl implements DocumentVersionService, UserI
                             if (version.latest()) {
                                 return Mono.error(new CannotRestoreLatestVersionException(versionId));
                             }
-                            return storageService.restoreFileVersion(document.getStoragePath(), versionId)
+                            long growth = version.size() - (document.getSize() == null ? 0L : document.getSize());
+                            return storageQuotaService.checkFileSize(document.getName(), version.size())
+                                    .then(Mono.defer(() -> storageQuotaService.checkStorage(growth)))
+                                    .then(Mono.defer(() -> storageService.restoreFileVersion(document.getStoragePath(), versionId)))
                                     .flatMap(newVersionId -> updateDocumentAfterRestore(document, version, newVersionId));
                         }));
     }
