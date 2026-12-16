@@ -8,7 +8,7 @@ import reactor.core.publisher.Mono;
 
 import java.util.UUID;
 
-public interface DocumentRepository extends ReactiveCrudRepository<Document, UUID> {
+public interface DocumentRepository extends ReactiveCrudRepository<Document, UUID>, DocumentRepositoryPersistence<Document> {
 
     Flux<Document> findByParentId(UUID parentId);
 

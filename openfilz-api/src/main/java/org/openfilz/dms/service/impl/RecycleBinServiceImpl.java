@@ -51,8 +51,15 @@ public class RecycleBinServiceImpl implements RecycleBinService, UserInfoService
         return documentSoftDeleteDAO.findDeletedDocuments();
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openfilz.dms.service.quota.DocumentQuotaWriteGuard quotaWriteGuard;
+
     @Override
     public Mono<Void> restoreItems(List<UUID> documentIds) {
+        return quotaWriteGuard.withLock(() -> restoreItemsLocked(documentIds));
+    }
+
+    private Mono<Void> restoreItemsLocked(List<UUID> documentIds) {
         // Resolve (and check) every id first: an id the caller may not act on fails the whole request
         // before any size is summed or any row is touched.
         return Flux.fromIterable(documentIds)

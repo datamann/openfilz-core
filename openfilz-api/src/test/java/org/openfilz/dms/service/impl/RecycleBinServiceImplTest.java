@@ -64,6 +64,15 @@ class RecycleBinServiceImplTest {
         // Transactions and audit are pass-through; only the tests that get that far use them.
         lenient().when(tx.transactional(any(Mono.class))).thenAnswer(inv -> inv.getArgument(0));
         lenient().when(auditService.logAction(any(AuditAction.class), any(), any(UUID.class))).thenReturn(Mono.empty());
+        configureQuotaGuard(service);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void configureQuotaGuard(RecycleBinServiceImpl target) {
+        var guard = org.mockito.Mockito.mock(org.openfilz.dms.service.quota.DocumentQuotaWriteGuard.class);
+        lenient().when(guard.withLock(any())).thenAnswer(inv ->
+                ((java.util.function.Supplier<Mono<Object>>) inv.getArgument(0)).get());
+        org.springframework.test.util.ReflectionTestUtils.setField(target, "quotaWriteGuard", guard);
     }
 
     private static Document document(UUID id, DocumentType type, boolean active, String storagePath) {
@@ -136,6 +145,7 @@ class RecycleBinServiceImplTest {
         };
         when(documentRepository.findById(docId)).thenReturn(Mono.just(document(docId, FILE, false, "p")));
 
+        configureQuotaGuard(tightened);
         StepVerifier.create(tightened.restoreItems(List.of(docId)))
                 .expectError(DocumentNotFoundException.class)
                 .verify();
