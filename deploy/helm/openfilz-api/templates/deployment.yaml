@@ -78,6 +78,8 @@ spec:
             - name: OPENFILZ_SECURITY_CORS_ALLOWED_ORIGINS
               value: {{ . | quote }}
             {{- end }}
+            - name: OPENFILZ_SECURITY_CORS_ALLOWED_HEADERS
+              value: {{ .Values.auth.corsAllowedHeaders | quote }}
             # --- Storage ---
             - name: STORAGE_TYPE
               value: {{ .Values.storage.type | quote }}
