@@ -88,7 +88,7 @@ public class FileSystemStorageService implements StorageService {
                 log.error("Could not delete file: {}", storagePath, e);
                 throw new RuntimeException("Could not delete file: " + storagePath, e);
             }
-        });
+        }).subscribeOn(Schedulers.boundedElastic()).then();
     }
 
     @Override
@@ -105,17 +105,14 @@ public class FileSystemStorageService implements StorageService {
                 log.error("Could not copy file from {} to {}", sourceStoragePath, destinationFile, e);
                 throw new RuntimeException("Could not copy file", e);
             }
-        }).thenReturn(uniqueFilename);
+        }).subscribeOn(Schedulers.boundedElastic()).thenReturn(uniqueFilename);
     }
 
     @Override
     public Mono<Long> getFileLength(String storagePath) {
-        Path sourceFile = rootLocation.resolve(storagePath);
-        try {
-            return Mono.just(Files.size(sourceFile));
-        } catch (IOException e) {
-            throw new StorageException(e);
-        }
+        return Mono.fromCallable(() -> Files.size(rootLocation.resolve(storagePath)))
+                .subscribeOn(Schedulers.boundedElastic())
+                .onErrorMap(IOException.class, StorageException::new);
     }
 
     // ==================== TUS Upload Support Methods ====================

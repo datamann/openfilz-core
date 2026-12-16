@@ -54,6 +54,17 @@ class FileSystemStorageServiceTest {
     }
 
     @Test
+    void fileLengthIsLazyAndRunsOffTheEventLoop() throws IOException {
+        Mono<Long> length = service.getFileLength("later.txt");
+        Files.writeString(tempDir.resolve("later.txt"), "hello");
+        StepVerifier.create(length.map(size -> {
+                    assertTrue(Thread.currentThread().getName().startsWith("boundedElastic"));
+                    return size;
+                }).subscribeOn(reactor.core.scheduler.Schedulers.parallel()))
+                .expectNext(5L).verifyComplete();
+    }
+
+    @Test
     void constructor_createsDirectory() {
         assertTrue(Files.exists(tempDir));
         assertTrue(Files.isDirectory(tempDir));
@@ -230,7 +241,8 @@ class FileSystemStorageServiceTest {
 
     @Test
     void getFileLength_nonExistentFile_throwsStorageException() {
-        assertThrows(StorageException.class, () -> service.getFileLength("non-existent-file.txt"));
+        StepVerifier.create(service.getFileLength("non-existent-file.txt"))
+                .expectError(StorageException.class).verify();
     }
 
     @Test
