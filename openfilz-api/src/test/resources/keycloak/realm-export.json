@@ -54,6 +54,17 @@
             "access.token.claim": "true",
             "claim.name": "groups"
           }
+        },
+        {
+          "name": "openfilz-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "openfilz-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
         }
       ]
     },
@@ -70,6 +81,19 @@
         "test-client-scope",
         "roles",
         "basic"
+      ],
+      "protocolMappers": [
+        {
+          "name": "openfilz-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "openfilz-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
       ]
     },
     {
@@ -142,6 +166,17 @@
             "lightweight.claim": "false",
             "access.token.claim": "true",
             "claim.name": "groups"
+          }
+        },
+        {
+          "name": "openfilz-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "openfilz-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
           }
         }
       ],
@@ -613,9 +648,7 @@
           "value": "password"
         }
       ],
-      "realmRoles": [      
-
-      ]
+      "realmRoles": []
     }
   ],
   "roles": {
@@ -646,7 +679,7 @@
       },
       {
         "name": "ADMIN",
-        "description": "ADMIN role — storage quota administration"
+        "description": "ADMIN role \u2014 storage quota administration"
       }
     ]
   },

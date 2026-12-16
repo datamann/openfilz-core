@@ -349,6 +349,16 @@ Leave empty to disable a provider:
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | GitHub OAuth2 |
 | `MICROSOFT_CLIENT_ID` / `MICROSOFT_CLIENT_SECRET` | Microsoft OAuth2 |
 
+### JWT issuer and resource audience
+
+The API validates signature, timestamps, issuer and resource audience. Set `OPENFILZ_JWT_ISSUER`
+to the exact public `iss` claim (for example `https://auth.example.com/realms/openfilz`), even when
+`KEYCLOAK_REALM_URL` points to an internal JWK host. Set `OPENFILZ_JWT_AUDIENCES` to the allowed
+resource audiences; default `openfilz-api`. Helm exposes `auth.jwtIssuer` and `auth.jwtAudiences`.
+Existing realms, including MCP/sync clients, must add an access-token audience mapper for
+`openfilz-api` before upgrading. The shipped realm imports include it for OpenFilz clients.
+Tokens intended only for another resource are rejected even if they carry matching realm roles.
+
 ### Roles and Authorization
 
 | Property | Default | Description |

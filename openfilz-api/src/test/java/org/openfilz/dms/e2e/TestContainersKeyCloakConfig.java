@@ -18,6 +18,12 @@ public abstract class TestContainersKeyCloakConfig extends TestContainersBaseCon
         super(webTestClient, customJacksonJsonEncoder);
     }
 
+    @org.springframework.test.context.DynamicPropertySource
+    static void tokenIssuer(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        registry.add("spring.security.oauth2.resourceserver.jwt.issuer-uri",
+                () -> keycloak.getAuthServerUrl() + "/realms/openfilz");
+    }
+
     protected static String getAccessToken(String username) {
         return SharedKeyCloakContainer.getAccessToken(username);
     }
