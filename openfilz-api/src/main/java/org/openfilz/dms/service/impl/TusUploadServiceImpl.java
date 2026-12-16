@@ -97,6 +97,17 @@ public class TusUploadServiceImpl implements TusUploadService, UserInfoService {
      */
     private final Set<String> finalizing = ConcurrentHashMap.newKeySet();
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.r2dbc.core.DatabaseClient uploadLockDatabaseClient;
+
+    /** PostgreSQL transaction locks coordinate all instances sharing the upload storage. */
+    protected <T> Mono<T> withUploadLock(String uploadId, java.util.function.Supplier<Mono<T>> action) {
+        return Mono.defer(() -> uploadLockDatabaseClient
+                        .sql("SELECT pg_advisory_xact_lock(44004, hashtext(:uploadId))")
+                        .bind("uploadId", uploadId).then())
+                .then(Mono.defer(action)).as(tx::transactional);
+    }
+
     @Override
     public Mono<Void> validateUploadCreation(Long uploadLength, String filename, UUID parentFolderId, Boolean allowDuplicateFileNames) {
         String effectiveFilename = filename != null ? filename : "upload";
@@ -172,6 +183,10 @@ public class TusUploadServiceImpl implements TusUploadService, UserInfoService {
 
     @Override
     public Mono<Long> uploadChunk(String uploadId, Long expectedOffset, Flux<DataBuffer> data) {
+        return withUploadLock(uploadId, () -> uploadChunkLocked(uploadId, expectedOffset, data));
+    }
+
+    private Mono<Long> uploadChunkLocked(String uploadId, Long expectedOffset, Flux<DataBuffer> data) {
         return loadMetadata(uploadId)
                 .flatMap(meta -> {
                     // An expired upload takes nothing more, whatever the offset says
@@ -219,6 +234,10 @@ public class TusUploadServiceImpl implements TusUploadService, UserInfoService {
 
     @Override
     public Mono<UploadResponse> finalizeUpload(String uploadId, TusFinalizeRequest request) {
+        return withUploadLock(uploadId, () -> finalizeUploadLocked(uploadId, request));
+    }
+
+    private Mono<UploadResponse> finalizeUploadLocked(String uploadId, TusFinalizeRequest request) {
         return loadMetadata(uploadId)
                 .flatMap(meta -> {
                     // Verify upload is complete
@@ -431,6 +450,10 @@ public class TusUploadServiceImpl implements TusUploadService, UserInfoService {
      */
     @Override
     public Mono<Void> cancelUpload(String uploadId) {
+        return withUploadLock(uploadId, () -> cancelUploadLocked(uploadId));
+    }
+
+    private Mono<Void> cancelUploadLocked(String uploadId) {
         return loadMetadata(uploadId)
                 .onErrorResume(DocumentNotFoundException.class, e -> Mono.empty())
                 .flatMap(meta -> removeUpload(uploadId, meta));
@@ -487,9 +510,9 @@ public class TusUploadServiceImpl implements TusUploadService, UserInfoService {
                 .filter(path -> path.endsWith(".json"))
                 .flatMap(metaPath -> {
                     String uploadId = extractUploadIdFromMetaPath(metaPath);
-                    return loadMetadata(false, uploadId)
+                    return withUploadLock(uploadId, () -> loadMetadata(false, uploadId)
                             .filter(TusUploadMetadata::isExpired)
-                            .flatMap(meta -> removeUpload(uploadId, meta).thenReturn(1))
+                            .flatMap(meta -> removeUpload(uploadId, meta).thenReturn(1)))
                             .onErrorResume(e -> {
                                 log.warn("Error checking/cleaning expired upload {}: {}", uploadId, e.getMessage());
                                 return Mono.just(0);
