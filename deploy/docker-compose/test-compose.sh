@@ -26,12 +26,12 @@ test_compose() {
 
     if docker-compose $files config > /dev/null 2>&1; then
         echo -e "${GREEN}PASSED${NC}"
-        ((PASSED++))
+        PASSED=$((PASSED + 1))
     else
         echo -e "${RED}FAILED${NC}"
         echo "  Error details:"
         docker-compose $files config 2>&1 | head -10 | sed 's/^/  /'
-        ((FAILED++))
+        FAILED=$((FAILED + 1))
     fi
 }
 
@@ -47,10 +47,10 @@ test_service_count() {
     echo -n "  Service count ($expected expected)... "
     if [ "$count" -eq "$expected" ]; then
         echo -e "${GREEN}PASSED${NC} ($count services)"
-        ((PASSED++))
+        PASSED=$((PASSED + 1))
     else
         echo -e "${RED}FAILED${NC} (got $count, expected $expected)"
-        ((FAILED++))
+        FAILED=$((FAILED + 1))
     fi
 }
 
@@ -63,10 +63,10 @@ test_has_service() {
     echo -n "  Has service '$service'... "
     if docker-compose $files config --services 2>/dev/null | grep -q "^${service}$"; then
         echo -e "${GREEN}PASSED${NC}"
-        ((PASSED++))
+        PASSED=$((PASSED + 1))
     else
         echo -e "${RED}FAILED${NC}"
-        ((FAILED++))
+        FAILED=$((FAILED + 1))
     fi
 }
 
@@ -82,7 +82,7 @@ test_env_var() {
     local config=$(docker-compose $files config 2>/dev/null)
     if echo "$config" | grep -A 100 "^  ${service}:" | grep -q "${var_name}.*${expected_value}"; then
         echo -e "${GREEN}PASSED${NC}"
-        ((PASSED++))
+        PASSED=$((PASSED + 1))
     else
         echo -e "${YELLOW}SKIPPED${NC} (manual verification needed)"
     fi
@@ -206,37 +206,37 @@ echo "----------------------------------------"
 echo -n "web service injects NG_APP_* env... "
 if grep -q "NG_APP_API_URL" docker-compose.yml; then
     echo -e "${GREEN}PASSED${NC}"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 else
     echo -e "${RED}FAILED${NC}"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 fi
 
 echo -n ".env.example exists... "
 if [ -f ".env.example" ]; then
     echo -e "${GREEN}PASSED${NC}"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 else
     echo -e "${RED}FAILED${NC}"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 fi
 
 echo -n "Makefile exists... "
 if [ -f "Makefile" ]; then
     echo -e "${GREEN}PASSED${NC}"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 else
     echo -e "${RED}FAILED${NC}"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 fi
 
 echo -n "README.md exists... "
 if [ -f "README.md" ]; then
     echo -e "${GREEN}PASSED${NC}"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 else
     echo -e "${RED}FAILED${NC}"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 fi
 echo ""
 
@@ -250,10 +250,10 @@ echo "----------------------------------------"
 echo -n "Works without .env file... "
 if docker-compose -f docker-compose.yml config > /dev/null 2>&1; then
     echo -e "${GREEN}PASSED${NC}"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 else
     echo -e "${RED}FAILED${NC}"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 fi
 
 # The web container generates ngx-env.js at startup from the NG_APP_* env, so the
@@ -261,10 +261,10 @@ fi
 echo -n "web service passes NG_APP_AUTHENTICATION_AUTHORITY... "
 if grep -q "NG_APP_AUTHENTICATION_AUTHORITY" docker-compose.yml; then
     echo -e "${GREEN}PASSED${NC}"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 else
     echo -e "${RED}FAILED${NC}"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 fi
 echo ""
 
@@ -278,28 +278,28 @@ echo "----------------------------------------"
 echo -n "API port (8081) configured... "
 if docker-compose -f docker-compose.yml config 2>/dev/null | grep -q "8081:8081\|8081:"; then
     echo -e "${GREEN}PASSED${NC}"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 else
     echo -e "${RED}FAILED${NC}"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 fi
 
 echo -n "Web port (4200) configured... "
 if docker-compose -f docker-compose.yml config 2>/dev/null | grep -q "4200:"; then
     echo -e "${GREEN}PASSED${NC}"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 else
     echo -e "${RED}FAILED${NC}"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 fi
 
 echo -n "DB port (5432) configured... "
 if docker-compose -f docker-compose.yml config 2>/dev/null | grep -q "5432:5432\|5432:"; then
     echo -e "${GREEN}PASSED${NC}"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 else
     echo -e "${RED}FAILED${NC}"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 fi
 echo ""
 
@@ -312,10 +312,10 @@ echo "----------------------------------------"
 echo -n "openfilz-network defined... "
 if docker-compose -f docker-compose.yml config 2>/dev/null | grep -q "openfilz-network"; then
     echo -e "${GREEN}PASSED${NC}"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 else
     echo -e "${RED}FAILED${NC}"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 fi
 echo ""
 
@@ -328,19 +328,19 @@ echo "----------------------------------------"
 echo -n "postgres-data volume defined... "
 if docker-compose -f docker-compose.yml config 2>/dev/null | grep -q "postgres-data"; then
     echo -e "${GREEN}PASSED${NC}"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 else
     echo -e "${RED}FAILED${NC}"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 fi
 
 echo -n "openfilz-storage volume defined... "
 if docker-compose -f docker-compose.yml config 2>/dev/null | grep -q "openfilz-storage"; then
     echo -e "${GREEN}PASSED${NC}"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 else
     echo -e "${RED}FAILED${NC}"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 fi
 echo ""
 
@@ -353,19 +353,19 @@ echo "----------------------------------------"
 echo -n "postgres has healthcheck... "
 if docker-compose -f docker-compose.yml config 2>/dev/null | grep -A 20 "postgres:" | grep -q "healthcheck"; then
     echo -e "${GREEN}PASSED${NC}"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 else
     echo -e "${RED}FAILED${NC}"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 fi
 
 echo -n "openfilz-api has healthcheck... "
 if docker-compose -f docker-compose.yml config 2>/dev/null | grep -A 30 "openfilz-api:" | grep -q "healthcheck"; then
     echo -e "${GREEN}PASSED${NC}"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 else
     echo -e "${RED}FAILED${NC}"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 fi
 echo ""
 
