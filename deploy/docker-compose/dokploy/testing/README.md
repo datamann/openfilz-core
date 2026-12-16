@@ -1,116 +1,160 @@
-# Test OpenFilz på Dokploy
+# Test OpenFilz på Dokploy med eksisterende SSO
 
-Dette oppsettet bygger API-et og Keycloak-realm fra Git-branchen du velger i Dokploy.
-Du trenger ikke publisere et API-image, bygge JAR lokalt eller kopiere initfiler til serveren.
-Frontend bruker det publiserte `OPENFILZ_WEB_IMAGE`-imaget. Standardplattformen for dette imaget
-er `linux/amd64`; ARM-servere trenger Docker-emulering eller et eget ARM-image og tilsvarende
-`OPENFILZ_WEB_PLATFORM`. API og Keycloak bygges for serverens arkitektur.
+API-et bygges fra Git-branchen du velger i Dokploy. Innlogging skjer i din eksisterende Keycloak
+på **https://sso.sbsivertsen.no**. Compose-filen oppretter ingen Keycloak-tjeneste eller SSO-database.
 
-Inkludert: webgrensesnitt, API, Keycloak, separate PostgreSQL-databaser og MinIO med
-bucket-versjonering. Dette lar deg teste innlogging/roller, filer, mapper, papirkurv, TUS,
-versjonshistorikk, kvoter, audit, workflows og signering. AI kan slås på med miljøvariabler.
+Inkludert: webgrensesnitt, API, PostgreSQL og MinIO med versjonering. Du kan teste filer, mapper,
+papirkurv, TUS, versjoner, kvoter, audit, workflows og signering. AI kan slås på separat.
 OnlyOffice, OpenSearch og miniatyrbilder inngår ikke i dette oppsettet.
 
-Sett av omtrent 4 GB RAM til kjøring, og gjerne 8 GB under første Maven-/imagebygging.
-Det første bygget laster ned Java-avhengigheter; senere bygg bruker Maven-cache.
+Frontend bruker `OPENFILZ_WEB_IMAGE` og standardplattform `linux/amd64`. ARM-servere trenger
+Docker-emulering eller et eget ARM-image og tilsvarende `OPENFILZ_WEB_PLATFORM`.
+Sett av omtrent 4 GB RAM til kjøring og gjerne 8 GB ved første imagebygging. Maven-avhengigheter
+caches mellom bygg.
 
-## 1. Opprett Compose-tjeneste
+## 1. Kilde og Compose-fil
 
-I Dokploy: opprett et prosjekt og en **Compose**-tjeneste med **Docker Compose** som type.
-Velg **GitHub** eller **Git** som kilde, ikke en rå Compose-fil som limes inn uten Git-kontekst:
+Opprett en **Compose**-tjeneste av type **Docker Compose** i Dokploy. Velg GitHub/Git som kilde:
 
 | Felt | Verdi |
 |---|---|
 | Repository | `https://github.com/datamann/openfilz-core.git` |
-| Branch | `feature/dokploy-test-stack`, eller `developer` etter at PR-en er merget |
+| Branch | `feature/dokploy-test-stack`, eller `developer` når PR #28 er merget |
 | Compose Path | `./deploy/docker-compose/dokploy/testing/compose.yaml` |
 
-Behold hele repositoryet som checkout. API-ets build context peker tilbake til repositoryroten.
-Bruk bygging ved deploy (`up -d --build`). **Docker Stack/Swarm** støtter ikke disse build-stegene.
-Det eksterne nettverket `dokploy-network` må eksistere; dette opprettes av en vanlig Dokploy-installasjon.
-Hvis nettverket ditt heter noe annet, sett `DOKPLOY_NETWORK`.
+Behold hele repositoryet som checkout og bygg ved deploy (`up -d --build`). Docker Stack/Swarm
+støtter ikke disse build-stegene. `dokploy-network` er standard eksternt nettverk;
+`DOKPLOY_NETWORK` kan overstyre navnet.
 
-## 2. Miljøvariabler
+## 2. Environment i Dokploy
 
-Kopier [`.env.example`](.env.example) til **Environment** i Dokploy. Endre minst:
+Kopier [`.env.example`](.env.example) til **Environment** og tilpass:
 
 ```dotenv
 WEB_HOSTNAME=files-test.dittdomene.no
 API_HOSTNAME=files-api-test.dittdomene.no
-KEYCLOAK_HOSTNAME=files-auth-test.dittdomene.no
-POSTGRES_PASSWORD=<tilfeldig-passord-1>
-KEYCLOAK_DB_PASSWORD=<tilfeldig-passord-2>
-KEYCLOAK_ADMIN_PASSWORD=<tilfeldig-passord-3>
-MINIO_SECRET_KEY=<tilfeldig-passord-4>
+SSO_ISSUER_URL=https://sso.sbsivertsen.no/realms/DITT_REALM
+SSO_CLIENT_ID=openfilz-web
+SSO_API_AUDIENCE=openfilz-api
+SSO_ROLE_TOKEN_LOOKUP=GROUPS
+SSO_ROOT_GROUP=OPENFILZ
+POSTGRES_PASSWORD=<tilfeldig-databasepassord>
+MINIO_SECRET_KEY=<et-annet-tilfeldig-passord>
 ```
 
-Bruk fire forskjellige verdier, for eksempel fra `openssl rand -hex 24` kjørt fire ganger.
-Hostname-verdiene skal ikke inneholde `https://` eller avsluttende skråstrek. Lag DNS A/AAAA-records
-for alle tre navnene til Dokploy-serveren. `PUBLIC_SCHEME` har standardverdi `https`.
-Ikke endre databasepassord etter første oppstart uten å endre passordet i databasen også.
+Bruk navnet på **ditt eksisterende realm** i stedet for `DITT_REALM`. Miljømalens `openfilz` er
+bare et eksempel. Issuer er hele realm-URL-en, uten avsluttende skråstrek; API og frontend får
+samme verdi. Discovery finnes på `<SSO_ISSUER_URL>/.well-known/openid-configuration`, og feltet
+`issuer` der skal stemme nøyaktig med innstillingen.
 
-## 3. Domener i Dokploy
+API-et henter normalt signeringsnøklene fra samme offentlige SSO-adresse over HTTPS. Hvis
+serveren din trenger en intern adresse for akkurat dette, sett **hele** nøkkel-URL-en i
+`SSO_JWK_SET_URI`; offentlig issuer og frontend-adresse endres ikke. Ingen Docker-tjeneste med
+navnet `keycloak` brukes til oppslag.
 
-Legg til disse under **Domains**, med HTTPS og Let's Encrypt aktivert:
+Generer de to passordene hver for seg, for eksempel med `openssl rand -hex 24`.
+Ingen OAuth client secret skal legges i frontend: dette er en offentlig SPA-klient med PKCE.
+Ikke endre databasepassord etter første oppstart uten også å endre passordet i databasen.
+
+## 3. OAuth/OIDC-klient i eksisterende Keycloak
+
+Åpne adminpanelet for `sso.sbsivertsen.no`, og velg realmet du vil bruke. Du kan opprette
+klienten manuelt, eller importere **bare klienten** fra [`sso-client.example.json`](sso-client.example.json).
+Bytt eksempelverdiene for web-/API-domener og eventuelt client-ID/audience før import.
+Denne klientmalen er ikke en realm-import og erstatter ikke eksisterende brukere eller realm.
+Miljøvariabler erstattes ikke automatisk i JSON når du importerer gjennom adminpanelet.
+
+| Klientinnstilling | Verdi |
+|---|---|
+| Client type | OpenID Connect |
+| Client ID | Samme som `SSO_CLIENT_ID`, standard `openfilz-web` |
+| Client authentication | Off (public client) |
+| Standard flow | On |
+| Implicit flow / Direct access grants | Off |
+| PKCE code challenge method | `S256` |
+| Root/Home URL | `https://<WEB_HOSTNAME>` |
+| Valid redirect URIs | `https://<WEB_HOSTNAME>/*` |
+| Valid post logout redirect URIs | `https://<WEB_HOSTNAME>/*` |
+| Web origins | `https://<WEB_HOSTNAME>` (uten `/*`) |
+| Backchannel logout URL | `https://<API_HOSTNAME>/api/v1/auth/backchannel-logout` |
+| Backchannel logout session required | On |
+
+### Claims som API-et trenger
+
+På klientens **dedicated client scope → Mappers** (eller et default client scope) legger du til:
+
+1. **Audience**: Included Custom Audience = `openfilz-api` eller din `SSO_API_AUDIENCE`.
+   **Add to access token = On**. Audience må ligge i access-tokenets `aud`, ikke bare i ID-tokenet.
+2. **Group Membership**: Token Claim Name = `groups`, **Full group path = On**,
+   **Add to access token = On**.
+3. **Email**: bruk standard `email`-scope eller en **User Property**-mapper med User Attribute
+   `email`, Token Claim Name `email`, JSON type `String` og **Add to access token = On**.
+   Brukeren må ha en e-postadresse registrert. `profile`-scope kan beholdes for navn.
+
+Klientmalen inkluderer disse tre mapperne. Den godkjenner ikke klienten automatisk i andre
+applikasjoner: audience og OpenFilz-gruppene må være riktige for dette API-et.
+
+### Tilgang med egne grupper
+
+Opprett hovedgruppen **OPENFILZ** med undergrupper:
+
+| Gruppe | Tilgang |
+|---|---|
+| `/OPENFILZ/READER` | Lese og laste ned |
+| `/OPENFILZ/CONTRIBUTOR` | Laste opp, redigere og flytte |
+| `/OPENFILZ/CLEANER` | Slette og håndtere papirkurv |
+| `/OPENFILZ/AUDITOR` | Lese audit |
+| `/OPENFILZ/ADMIN` | Administrere kvoter |
+
+Tildel brukerne de undergruppene de skal ha. Gruppe-mapperen må sende de fulle stiene i
+`groups`-claimet. Både API og frontend får `GROUPS` og rotnavnet fra de samme miljøvariablene.
+Dette holder OpenFilz-tilgang adskilt fra generelle roller som `ADMIN` i andre apper.
+Hvis du velger et annet rotnavn, endrer du `SSO_ROOT_GROUP` tilsvarende.
+
+Alternativt: sett `SSO_ROLE_TOKEN_LOOKUP=REALM_ACCESS`, opprett/tildel realm-roller med de samme
+navnene (`READER`, `CONTRIBUTOR`, osv.), og sørg for at en realm-role-mapper sender dem som
+`realm_access.roles` i access-tokenet. Rene client roles i `resource_access` brukes ikke av dette oppsettet.
+
+## 4. Domener og redeploy
+
+Legg bare til OpenFilz-domenene i denne Compose-tjenestens **Domains**-fane:
 
 | Domene | Service | Containerport | Path |
 |---|---|---|---|
 | `files-test.dittdomene.no` | `openfilz-web` | `8080` | `/` |
 | `files-api-test.dittdomene.no` | `openfilz-api` | `8080` | `/` |
-| `files-auth-test.dittdomene.no` | `keycloak` | `8080` | `/` |
 
-Bruk HTTP mellom Traefik og containerne. Unngå Strip Path og ekstra `/api/v1` i domeneregelen;
-Compose-filen setter de riktige API- og GraphQL-adressene for frontend.
-Dokploy genererer Traefik-labels fra domenene. Ikke legg til dupliserende manuelle router-labels.
-Databaser og MinIO har ingen publiserte host-porter.
+Bruk HTTPS/Let's Encrypt utad og HTTP til containerne. Unngå Strip Path. DNS må peke til
+Dokploy-serveren. SSO-domenet **sso.sbsivertsen.no beholdes på den eksisterende SSO-appen**;
+det skal ikke rutes til OpenFilz-stacken.
 
-## 4. Deploy og opprett testbruker
+**Oppdaterer du fra den første testfilen?** Fjern denne OpenFilz-tjenestens gamle domain entry for
+service `keycloak` før deploy. Ikke fjern domenet eller containeren til din eksisterende SSO-app.
+Du kan fjerne `KEYCLOAK_HOSTNAME`, `KEYCLOAK_DB_PASSWORD`, `KEYCLOAK_ADMIN` og
+`KEYCLOAK_ADMIN_PASSWORD` fra OpenFilz sitt Environment. De brukes ikke lenger.
+Gamle SSO-volumes slettes ikke av denne endringen; OpenFilz-database og dokumentvolum bevares.
 
-Trykk **Deploy**. Vent til API og Keycloak er healthy; web starter når API er klart.
+Deploy med nytt bygg, og logg inn i webgrensesnittet med en eksisterende SSO-bruker som har
+OpenFilz-gruppene. Det opprettes ingen lokal testbruker automatisk.
 
-1. Åpne `https://files-auth-test.dittdomene.no/admin/`.
-2. Logg inn med `KEYCLOAK_ADMIN` (standard `admin`) og `KEYCLOAK_ADMIN_PASSWORD`.
-3. Velg realm **openfilz** → **Users** → opprett en bruker med brukernavn, fornavn, etternavn og e-post.
-4. Under **Credentials**, sett passord og slå av **Temporary**.
-5. Under **Role mapping**, velg **Assign role** → **Filter by realm roles**.
-   Tildel `READER`, `CONTRIBUTOR`, `CLEANER` og `AUDITOR`. Legg til `ADMIN` for kvoteadministrasjon.
-6. Åpne webdomenet og logg inn som testbrukeren.
+## 5. Kontroll og valgfrie funksjoner
 
-Offentlig selvregistrering er av. Admin-kontoen i Keycloak er ikke automatisk en OpenFilz-bruker.
-Realm-importen skjer ved første oppstart; senere imagebygg erstatter ikke et eksisterende realm.
+- API-health: `https://<API_HOSTNAME>/actuator/health` → `UP`.
+- Åpne webgrensesnittet: innlogging skal gå til **sso.sbsivertsen.no** og tilbake til webdomenet.
+- `401` ved gyldig innlogging: kontroller issuer, access-tokenets audience og JWK-adresse.
+- `403`: kontroller `groups`, fulle gruppestier og gruppetildeling, eller realm-roller ved alternativ modus.
+- Test opplasting, erstatning, versjonsrestore, papirkurv/restore, kvoter og TUS.
+- Workflows og signering er på som standard. Uten SMTP logges signeringslenker; e-post-OTP krever SMTP.
 
-## 5. Kontroller funksjonene
-
-- `https://files-api-test.dittdomene.no/actuator/health` skal svare `UP`.
-- Swagger finnes på `/swagger-ui/index.html`. Forespørsler til dokument-API krever innlogging/token.
-- Opprett en mappe, last opp en fil, erstatt innholdet og sjekk versjonshistorikken.
-- Flytt filen, slett den til papirkurven og gjenopprett den.
-- Prøv en kvote via brukerens administrasjon/API og en TUS-opplasting.
-- Test workflows og signering. Uten SMTP vises signeringslenker i API-loggen; e-post-OTP krever SMTP.
-
-Valgfritt: fyll ut `SMTP_*` for e-post. For AI: sett `OPENFILZ_AI_ACTIVE=true`, en
-`OPENFILZ_AI_MODEL`-verdi som støttes av prosjektet og `OPENFILZ_AI_API_KEY`. Da brukes lokale
-transformer-embeddings, som hentes første gang og lagres i `model-cache`.
-Brukerdefinerte OpenAI-kompatible adresser må godkjennes i `OPENFILZ_AI_ALLOWED_BASE_URLS`.
+Valgfritt: sett `SMTP_*` for e-post. AI trenger `OPENFILZ_AI_ACTIVE=true`, en støttet
+`OPENFILZ_AI_MODEL` og `OPENFILZ_AI_API_KEY`. Lokale transformer-embeddings caches i `model-cache`.
+Brukerdefinerte AI-servere må godkjennes i `OPENFILZ_AI_ALLOWED_BASE_URLS`.
 BYOK krever også `AI_USER_SETTINGS_ENABLED=true` og `AI_SETTINGS_ENCRYPTION_KEY`.
 
-## Data, versjoner og nytt testmiljø
+Named volumes beholder PostgreSQL-data, dokumenter, versjoner og modellcache ved redeploy.
+API-et bygges fra checkoutet ditt, fremfor å bruke et eldre publisert API-image.
+Det eldre full-stack-oppsettet i `../compose.yaml` er separat og blir ikke endret her.
 
-Named volumes bevarer API-data, Keycloak-data, dokumentversjoner og modellcache ved redeploy.
-API-et kjører som UID/GID `10001`, og et lite initsteg gir cache-volumet riktig eier.
-Bruk samme Compose-tjeneste ved oppdateringer. Hvis du vil starte helt på nytt, opprett en ny
-Dokploy-tjeneste med egne volumes; ikke gjenbruk produksjonsdatabaser til denne testen.
-
-Det eldre full-stack-oppsettet ligger fortsatt i `../compose.yaml`. Dette testoppsettet er separat
-og bygger de nye fiksene fra checkoutet ditt, fremfor å bruke et eldre publisert API-image.
-
-Referanser: [Dokploy Compose-domener](https://docs.dokploy.com/docs/core/docker-compose/domains),
-[Keycloak realm-import](https://www.keycloak.org/server/importExport).
-
-## Verifisert lokalt
-
-Compose-konfigurasjon og realm-JSON validerer. Begge Dockerfiles er bygget, og hele stacken
-har startet med healthy-tjenester. En isolert test bekreftet JWT-innlogging/roller/audience,
-opplasting og nedlasting, innholdserstatning, MinIO-versjonshistorikk og versjonsrestore,
-papirkurv/restore og CORS. API-et avviste også uautentiserte dokumentkall.
-Testen brukte HTTP på localhost; DNS og TLS konfigureres gjennom Dokploy som beskrevet over.
+Referanser: [Keycloak OIDC-endepunkter](https://www.keycloak.org/securing-apps/oidc-layers),
+[Keycloak klienter og mappere](https://www.keycloak.org/docs/latest/server_admin/index.html),
+[Dokploy Compose-domener](https://docs.dokploy.com/docs/core/docker-compose/domains).

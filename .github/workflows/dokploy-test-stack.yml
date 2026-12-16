@@ -18,8 +18,8 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Validate Compose and realm import
+      - name: Validate Compose and SSO client template
         run: |
           docker compose --env-file deploy/docker-compose/dokploy/testing/.env.example \
             -f deploy/docker-compose/dokploy/testing/compose.yaml config --quiet
-          python3 -m json.tool deploy/docker-compose/dokploy/testing/realm.json >/dev/null
+          python3 -m json.tool deploy/docker-compose/dokploy/testing/sso-client.example.json >/dev/null

@@ -17,56 +17,6 @@ services:
       timeout: 5s
       retries: 20
 
-  keycloak-db:
-    image: postgres:17-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: keycloak
-      POSTGRES_USER: keycloak
-      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Set KEYCLOAK_DB_PASSWORD}
-    volumes:
-      - auth-database:/var/lib/postgresql/data
-    networks: [private]
-    healthcheck:
-      test: [CMD-SHELL, "pg_isready -U keycloak -d keycloak"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-
-  keycloak:
-    build:
-      context: .
-      dockerfile: Dockerfile.keycloak
-    restart: unless-stopped
-    environment:
-      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
-      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD}
-      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
-      KC_DB_USERNAME: keycloak
-      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Set KEYCLOAK_DB_PASSWORD}
-      KC_HOSTNAME: ${PUBLIC_SCHEME:-https}://${KEYCLOAK_HOSTNAME:?Set KEYCLOAK_HOSTNAME}
-      KC_PROXY_HEADERS: xforwarded
-      OPENFILZ_WEB_ORIGIN: ${PUBLIC_SCHEME:-https}://${WEB_HOSTNAME:?Set WEB_HOSTNAME}
-      JAVA_OPTS_APPEND: -XX:-UseBASE64Intrinsics
-      JAVA_OPTS_KC_HEAP: -Xms128m -Xmx768m
-    depends_on:
-      keycloak-db:
-        condition: service_healthy
-    networks:
-      private:
-        aliases: [auth-internal]
-      dokploy:
-    healthcheck:
-      test:
-        - CMD
-        - bash
-        - -ec
-        - 'exec 3<>/dev/tcp/127.0.0.1/9000; printf "GET /health/ready HTTP/1.0\r\n\r\n" >&3; read -r status <&3; [[ "$$status" == *" 200 "* ]]'
-      interval: 10s
-      timeout: 5s
-      retries: 12
-      start_period: 90s
-
   minio:
     image: ${MINIO_IMAGE:-ghcr.io/openfilz/minio:RELEASE.2026-12-10T19-06-49Z}
     restart: unless-stopped
@@ -107,9 +57,12 @@ services:
       DB_USER: openfilz
       DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       OPENFILZ_SECURITY_NO_AUTH: 'false'
-      KEYCLOAK_REALM_URL: http://auth-internal:8080/realms/openfilz
-      OPENFILZ_JWT_ISSUER: ${PUBLIC_SCHEME:-https}://${KEYCLOAK_HOSTNAME:?Set KEYCLOAK_HOSTNAME}/realms/openfilz
-      OPENFILZ_JWT_AUDIENCES: openfilz-api
+      KEYCLOAK_REALM_URL: ${SSO_ISSUER_URL:?Set the full SSO realm issuer URL}
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: ${SSO_JWK_SET_URI:-${SSO_ISSUER_URL:?Set SSO_ISSUER_URL}/protocol/openid-connect/certs}
+      OPENFILZ_JWT_ISSUER: ${SSO_ISSUER_URL:?Set SSO_ISSUER_URL}
+      OPENFILZ_JWT_AUDIENCES: ${SSO_API_AUDIENCE:-openfilz-api}
+      OPENFILZ_SECURITY_ROLE_TOKEN_LOOKUP: ${SSO_ROLE_TOKEN_LOOKUP:-GROUPS}
+      OPENFILZ_SECURITY_ROOT_GROUP: ${SSO_ROOT_GROUP:-OPENFILZ}
       OPENFILZ_SECURITY_CORS_ALLOWED_ORIGINS: ${PUBLIC_SCHEME:-https}://${WEB_HOSTNAME:?Set WEB_HOSTNAME}
       OPENFILZ_SECURITY_CORS_ALLOWED_HEADERS: ${OPENFILZ_SECURITY_CORS_ALLOWED_HEADERS:-}
       STORAGE_TYPE: minio
@@ -131,7 +84,7 @@ services:
       OPENFILZ_WORKFLOWS_ACTIVE: ${OPENFILZ_WORKFLOWS_ACTIVE:-true}
       OPENFILZ_SIGNATURE_ACTIVE: ${OPENFILZ_SIGNATURE_ACTIVE:-true}
       OPENFILZ_MCP_ACTIVE: ${OPENFILZ_MCP_ACTIVE:-false}
-      OPENFILZ_MCP_AUTHORIZATION_SERVER_URL: ${PUBLIC_SCHEME:-https}://${KEYCLOAK_HOSTNAME:?Set KEYCLOAK_HOSTNAME}/realms/openfilz
+      OPENFILZ_MCP_AUTHORIZATION_SERVER_URL: ${SSO_ISSUER_URL:?Set SSO_ISSUER_URL}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
@@ -152,8 +105,6 @@ services:
       - model-cache:/var/lib/openfilz/cache
     depends_on:
       postgres:
-        condition: service_healthy
-      keycloak:
         condition: service_healthy
       minio:
         condition: service_healthy
@@ -180,8 +131,10 @@ services:
       NG_APP_API_URL: ${PUBLIC_SCHEME:-https}://${API_HOSTNAME:?Set API_HOSTNAME}/api/v1
       NG_APP_GRAPHQL_URL: ${PUBLIC_SCHEME:-https}://${API_HOSTNAME:?Set API_HOSTNAME}/graphql/v1
       NG_APP_AUTHENTICATION_ENABLED: 'true'
-      NG_APP_AUTHENTICATION_AUTHORITY: ${PUBLIC_SCHEME:-https}://${KEYCLOAK_HOSTNAME:?Set KEYCLOAK_HOSTNAME}/realms/openfilz
-      NG_APP_AUTHENTICATION_CLIENT_ID: openfilz-web
+      NG_APP_AUTHENTICATION_AUTHORITY: ${SSO_ISSUER_URL:?Set SSO_ISSUER_URL}
+      NG_APP_AUTHENTICATION_CLIENT_ID: ${SSO_CLIENT_ID:-openfilz-web}
+      NG_APP_ROLE_TOKEN_LOOKUP: ${SSO_ROLE_TOKEN_LOOKUP:-GROUPS}
+      NG_APP_ROOT_GROUP: ${SSO_ROOT_GROUP:-OPENFILZ}
       NG_APP_ONLYOFFICE_ENABLED: 'false'
       NG_APP_STORAGE_MINIO_VERSIONING_ENABLED: 'true'
     depends_on:
@@ -191,7 +144,6 @@ services:
 
 volumes:
   api-database:
-  auth-database:
   documents:
   model-cache:
 
