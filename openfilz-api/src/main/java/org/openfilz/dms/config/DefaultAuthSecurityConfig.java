@@ -43,6 +43,12 @@ public class DefaultAuthSecurityConfig {
     @Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri}")
     protected String jwkSetUri;
 
+    @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}")
+    protected String issuerUri;
+
+    @Value("${spring.security.oauth2.resourceserver.jwt.audiences:openfilz-api}")
+    protected String[] audiences;
+
     @Value("${spring.graphql.http.path:/graphql}")
     protected String graphQlBaseUrl;
 
@@ -69,7 +75,23 @@ public class DefaultAuthSecurityConfig {
      */
     @Bean
     public ReactiveJwtDecoder jwtDecoder() {
-        return new SessionRevocationJwtDecoder(NimbusReactiveJwtDecoder.withJwkSetUri(jwkSetUri).build(), revokedSessionStore);
+        NimbusReactiveJwtDecoder decoder = NimbusReactiveJwtDecoder.withJwkSetUri(jwkSetUri).build();
+        decoder.setJwtValidator(tokenValidator());
+        return new SessionRevocationJwtDecoder(decoder, revokedSessionStore);
+    }
+
+    protected org.springframework.security.oauth2.core.OAuth2TokenValidator<org.springframework.security.oauth2.jwt.Jwt> tokenValidator() {
+        if (audiences == null || java.util.Arrays.stream(audiences).allMatch(String::isBlank)) {
+            throw new IllegalStateException("At least one JWT audience must be configured");
+        }
+        var expected = java.util.Arrays.stream(audiences).map(String::strip).filter(s -> !s.isEmpty()).toList();
+        org.springframework.security.oauth2.core.OAuth2TokenValidator<org.springframework.security.oauth2.jwt.Jwt> audience = jwt ->
+                jwt.getAudience() != null && jwt.getAudience().stream().anyMatch(expected::contains)
+                        ? org.springframework.security.oauth2.core.OAuth2TokenValidatorResult.success()
+                        : org.springframework.security.oauth2.core.OAuth2TokenValidatorResult.failure(
+                                new org.springframework.security.oauth2.core.OAuth2Error("invalid_token", "Token audience is not accepted", null));
+        return new org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator<>(
+                org.springframework.security.oauth2.jwt.JwtValidators.createDefaultWithIssuer(issuerUri), audience);
     }
 
     private static final String[] AUTH_WHITELIST = {

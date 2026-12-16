@@ -43,6 +43,8 @@ spring:
     oauth2:
       resourceserver:
         jwt:
+          issuer-uri: ${OPENFILZ_JWT_ISSUER:${KEYCLOAK_REALM_URL:http://localhost:8180/realms/openfilz}}
+          audiences: ${OPENFILZ_JWT_AUDIENCES:openfilz-api}
           jwk-set-uri: ${KEYCLOAK_REALM_URL:http://localhost:8180/realms/openfilz}/protocol/openid-connect/certs
 
   sql:

@@ -95,6 +95,8 @@ services:
       # Internal Docker URL for Keycloak realm (used for JWK fetching)
       # Format: http://<host>:<port>/realms/<realm-name>
       KEYCLOAK_REALM_URL: http://keycloak:8080/realms/openfilz
+      OPENFILZ_JWT_ISSUER: ${OPENFILZ_JWT_ISSUER:-http://localhost:8180/realms/openfilz}
+      OPENFILZ_JWT_AUDIENCES: ${OPENFILZ_JWT_AUDIENCES:-openfilz-api}
     depends_on:
       keycloak:
         condition: service_healthy

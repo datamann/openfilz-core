@@ -14,7 +14,11 @@
   "emailTheme": "openfilz",
   "loginTheme": "openfilz",
   "internationalizationEnabled": true,
-  "supportedLocales": ["en", "fr", "de"],
+  "supportedLocales": [
+    "en",
+    "fr",
+    "de"
+  ],
   "defaultLocale": "en",
   "defaultRole": {
     "name": "default-roles-openfilz"
@@ -60,8 +64,16 @@
     }
   ],
   "eventsEnabled": true,
-  "eventsListeners": ["jboss-logging"],
-  "enabledEventTypes": ["REGISTER", "LOGIN", "UPDATE_PROFILE", "IDENTITY_PROVIDER_FIRST_LOGIN", "LOGIN_ERROR"],
+  "eventsListeners": [
+    "jboss-logging"
+  ],
+  "enabledEventTypes": [
+    "REGISTER",
+    "LOGIN",
+    "UPDATE_PROFILE",
+    "IDENTITY_PROVIDER_FIRST_LOGIN",
+    "LOGIN_ERROR"
+  ],
   "smtpServer": {
     "host": "${SMTP_HOST}",
     "port": "${SMTP_PORT}",
@@ -149,6 +161,17 @@
             "lightweight.claim": "false",
             "access.token.claim": "true",
             "claim.name": "groups"
+          }
+        },
+        {
+          "name": "openfilz-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "openfilz-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
           }
         }
       ],

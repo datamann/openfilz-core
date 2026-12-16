@@ -56,6 +56,9 @@ auth:
   enabled: null
   # KEYCLOAK_REALM_URL — in-cluster realm URL used for JWT validation.
   realmInternalUrl: ""
+  # Public issuer claim in the tokens; may differ from the internal JWK host.
+  jwtIssuer: ""
+  jwtAudiences: "openfilz-api"
   # Comma-separated allowed origins; default: the public web base URL.
   corsAllowedOrigins: ""
 
