@@ -86,6 +86,9 @@ public class DocumentServiceImpl implements DocumentService, UserInfoService {
     @Autowired
     protected DocumentRepository documentRepository;
 
+    @Autowired
+    protected org.springframework.r2dbc.core.DatabaseClient hierarchyDatabaseClient;
+
     /**
      * Validates that the file size does not exceed the configured file upload quota.
      * @param contentLength the size of the file in bytes
@@ -385,6 +388,13 @@ public class DocumentServiceImpl implements DocumentService, UserInfoService {
 
     @Override
     public Mono<Void> moveFolders(MoveRequest request) {
+        return Mono.defer(() -> hierarchyDatabaseClient.sql("SELECT pg_advisory_xact_lock(44003)").then())
+                .then(Mono.defer(() -> moveFoldersWithHierarchyLock(request)))
+                .as(tx::transactional);
+    }
+
+    /** The shared hierarchy lock covers both the cycle check and every parent update. */
+    protected Mono<Void> moveFoldersWithHierarchyLock(MoveRequest request) {
         if (request.targetFolderId() == null) {
             // Root level: no target folder to validate and no cycle possible (same as moveFiles)
             return doMoveFolders(request);
