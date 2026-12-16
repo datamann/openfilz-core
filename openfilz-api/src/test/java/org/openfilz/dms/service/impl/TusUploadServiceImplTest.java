@@ -56,7 +56,12 @@ class TusUploadServiceImplTest {
     @BeforeEach
     void setUp() {
         service = new TusUploadServiceImpl(tusProperties, storageQuotaService, storageService,
-                documentDAO, auditService, jsonUtils, metadataPostProcessor, tx, objectMapper, checksumServiceProvider, documentIntegrityService);
+                documentDAO, auditService, jsonUtils, metadataPostProcessor, tx, objectMapper, checksumServiceProvider, documentIntegrityService) {
+            @Override
+            protected <T> Mono<T> withUploadLock(String id, java.util.function.Supplier<Mono<T>> action) {
+                return Mono.defer(action);
+            }
+        };
     }
 
     @SuppressWarnings("unchecked")
