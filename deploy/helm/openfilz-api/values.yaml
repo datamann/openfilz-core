@@ -58,6 +58,8 @@ auth:
   realmInternalUrl: ""
   # Comma-separated allowed origins; default: the public web base URL.
   corsAllowedOrigins: ""
+  # Comma-separated additional request headers allowed by browser preflight.
+  corsAllowedHeaders: ""
 
 database:
   # Empty host → <release>-postgres when installed under openfilz-ce, else localhost.

@@ -74,6 +74,8 @@ spec:
             - name: KEYCLOAK_REALM_URL
               value: {{ . | quote }}
             {{- end }}
+            - name: OPENFILZ_SECURITY_CORS_ALLOWED_HEADERS
+              value: {{ .Values.auth.corsAllowedHeaders | quote }}
             {{- with (include "openfilz-api.corsAllowedOrigins" .) }}
             - name: OPENFILZ_SECURITY_CORS_ALLOWED_ORIGINS
               value: {{ . | quote }}
