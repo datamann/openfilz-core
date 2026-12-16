@@ -78,6 +78,7 @@ public class AiChatServiceImpl implements AiChatService {
     private final AiAccessPolicy accessPolicy;
     /** Dropped for the user after a turn that mutated the library, so their next inventory sees it. */
     private final ReorganizationInventoryCache inventoryCache;
+    private final org.openfilz.dms.repository.DocumentRepository documentRepository;
 
     /**
      * Tool contributors that opt into the chat ({@link McpToolContributor#exposeInChat()}), e.g. the
@@ -569,7 +570,7 @@ public class AiChatServiceImpl implements AiChatService {
             // The vector store is shared across all users — never let another user's content
             // reach this user's prompt. Keep only chunks of documents the user can read;
             // under a per-document policy, chunks without a document_id are dropped too.
-            if (relevantDocs != null && !accessPolicy.permitAll()) {
+            if (relevantDocs != null) {
                 relevantDocs = relevantDocs.stream()
                         .filter(doc -> isChunkReadable(doc, userEmail))
                         .toList();
@@ -659,7 +660,12 @@ public class AiChatServiceImpl implements AiChatService {
             return false;
         }
         try {
-            boolean readable = Boolean.TRUE.equals(accessPolicy.canRead(UUID.fromString(docId), userEmail).block());
+            UUID id = UUID.fromString(docId);
+            if (documentRepository.findByIdAndActive(id, true).block() == null) {
+                return false;
+            }
+            boolean readable = accessPolicy.permitAll()
+                    || Boolean.TRUE.equals(accessPolicy.canRead(id, userEmail).block());
             if (!readable) {
                 log.debug("[AI] RAG: dropping chunk of document {} — not readable by {}", docId, userEmail);
             }

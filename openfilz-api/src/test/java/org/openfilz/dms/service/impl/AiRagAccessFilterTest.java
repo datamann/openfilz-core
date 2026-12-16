@@ -54,8 +54,10 @@ class AiRagAccessFilterTest {
     private static final String TEXT_NO_ID = "Chunk with no document id metadata, also long enough to be included.";
 
     private final VectorStore vectorStore = mock(VectorStore.class);
+    private final DocumentRepository documents = mock(DocumentRepository.class);
 
     private AiChatServiceImpl service(AiAccessPolicy policy) {
+        when(documents.findByIdAndActive(any(), eq(true))).thenReturn(Mono.just(new org.openfilz.dms.entity.Document()));
         return new AiChatServiceImpl(
                 mock(UserChatClientResolver.class),
                 mock(AiFallbackChain.class),
@@ -66,7 +68,7 @@ class AiRagAccessFilterTest {
                 mock(AiChatConversationRepository.class),
                 mock(AiChatMessageRepository.class),
                 policy,
-                new org.openfilz.dms.service.ai.ReorganizationInventoryCache(new AiProperties()));
+                new org.openfilz.dms.service.ai.ReorganizationInventoryCache(new AiProperties()), documents);
     }
 
     private DocumentAiTools tools() {
@@ -151,6 +153,17 @@ class AiRagAccessFilterTest {
 
         Assertions.assertTrue(context.contains(TEXT_A));
         Assertions.assertTrue(context.contains(TEXT_B), "permit-all keeps every relevant chunk (core model)");
-        Assertions.assertTrue(context.contains(TEXT_NO_ID), "permit-all keeps chunks without document_id");
+        Assertions.assertFalse(context.contains(TEXT_NO_ID), "unattributable chunks cannot be checked for deletion");
     }
+    @Test
+    void permitAllStillDropsTrashedOrMissingDocuments() {
+        givenVectorStoreReturnsAllThreeChunks();
+        var chat = service(new PermitAllAiAccessPolicy());
+        when(documents.findByIdAndActive(DOC_B_ID, true)).thenReturn(Mono.empty());
+        String context = retrieveContext(chat, tools(), new HashSet<>());
+        Assertions.assertTrue(context.contains(TEXT_A));
+        Assertions.assertFalse(context.contains(TEXT_B));
+        Assertions.assertFalse(context.contains(TEXT_NO_ID));
+    }
+
 }
