@@ -302,6 +302,14 @@ Database schema is managed automatically by **Flyway**. Migrations run on startu
 - **Local filesystem** (`local`): Simplest setup. Files stored at `{base-path}/{UUID}#{filename}`. Suitable for single-node deployments.
 - **MinIO/S3** (`minio`): Recommended for production. Supports multi-node, replication, and bucket versioning.
 
+### Deferred physical file deletion
+
+Hard deletes and content replacements enqueue old storage paths in `storage_cleanup` in the same
+transaction as the document change. A worker runs every minute (`openfilz.storage-cleanup.interval`)
+and retries failed physical deletions. An uncommitted or rolled-back deletion cannot remove file
+content. Paths still referenced by a document, including the recycle bin, are retained. Monitor this
+table and worker warnings for a growing backlog; disk space is reclaimed asynchronously.
+
 ### Authentication (Keycloak)
 
 | Property / Env Variable | Default | Description |

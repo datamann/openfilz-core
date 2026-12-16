@@ -53,6 +53,7 @@ class RecycleBinServiceImplTest {
     @Mock private StorageQuotaService storageQuotaService;
 
     private RecycleBinServiceImpl service;
+    @Mock private org.openfilz.dms.service.StorageCleanupService cleanup;
 
     private final UUID docId = UUID.randomUUID();
 
@@ -61,6 +62,7 @@ class RecycleBinServiceImplTest {
     void setUp() {
         service = new RecycleBinServiceImpl(documentRepository, documentDAO, metadataPostProcessor,
                 documentSoftDeleteDAO, storageService, auditService, tx, storageQuotaService);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "storageCleanupService", cleanup);
         // Transactions and audit are pass-through; only the tests that get that far use them.
         lenient().when(tx.transactional(any(Mono.class))).thenAnswer(inv -> inv.getArgument(0));
         lenient().when(auditService.logAction(any(AuditAction.class), any(), any(UUID.class))).thenReturn(Mono.empty());
@@ -167,12 +169,12 @@ class RecycleBinServiceImplTest {
     void permanentlyDeleteItems_visibleDeletedFile_isPurgedWithItsStorage() {
         when(documentRepository.findById(docId)).thenReturn(Mono.just(document(docId, FILE, false, "p")));
         when(documentSoftDeleteDAO.isVisibleInRecycleBin(docId)).thenReturn(Mono.just(true));
-        when(storageService.deleteFile("p")).thenReturn(Mono.empty());
+        when(cleanup.enqueue("p")).thenReturn(Mono.empty());
         when(documentSoftDeleteDAO.permanentDelete(docId)).thenReturn(Mono.just(1L));
 
         StepVerifier.create(service.permanentlyDeleteItems(List.of(docId))).verifyComplete();
 
-        verify(storageService).deleteFile("p");
+        verify(cleanup).enqueue("p");
         verify(documentSoftDeleteDAO).permanentDelete(docId);
         verify(auditService).logAction(AuditAction.PERMANENT_DELETE_FILE, FILE, docId);
         verify(metadataPostProcessor).deleteDocument(docId);
@@ -187,14 +189,14 @@ class RecycleBinServiceImplTest {
         when(documentRepository.findByParentId(docId)).thenReturn(Flux.just(
                 document(deletedChildId, FILE, false, "deleted-child"),
                 document(activeChildId, FILE, true, "active-child")));
-        when(storageService.deleteFile("deleted-child")).thenReturn(Mono.empty());
+        when(cleanup.enqueue("deleted-child")).thenReturn(Mono.empty());
         when(documentSoftDeleteDAO.permanentDelete(deletedChildId)).thenReturn(Mono.just(1L));
         when(documentSoftDeleteDAO.permanentDelete(docId)).thenReturn(Mono.just(1L));
 
         StepVerifier.create(service.permanentlyDeleteItems(List.of(docId))).verifyComplete();
 
-        verify(storageService).deleteFile("deleted-child");
-        verify(storageService, never()).deleteFile("active-child");
+        verify(cleanup).enqueue("deleted-child");
+        verify(cleanup, never()).enqueue("active-child");
         verify(documentSoftDeleteDAO).permanentDelete(deletedChildId);
         verify(documentSoftDeleteDAO, never()).permanentDelete(activeChildId);
         verify(documentSoftDeleteDAO).permanentDelete(docId);

@@ -35,6 +35,9 @@ import static org.openfilz.dms.enums.DocumentType.FOLDER;
 @ConditionalOnProperty(name = "openfilz.soft-delete.active", havingValue = "true")
 public class RecycleBinServiceImpl implements RecycleBinService, UserInfoService {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openfilz.dms.service.StorageCleanupService storageCleanupService;
+
     private static final String ACTIVE_KEY = OpenSearchDocumentKey.active.toString();
 
     private final DocumentRepository documentRepository;
@@ -131,7 +134,7 @@ public class RecycleBinServiceImpl implements RecycleBinService, UserInfoService
 
         if (type == FILE) {
             // Delete physical file and database record
-            return storageService.deleteFile(document.getStoragePath())
+            return storageCleanupService.enqueue(document.getStoragePath())
                     .then(documentSoftDeleteDAO.permanentDelete(docId))
                     .then(auditService.logAction(action, type, docId))
                     .as(tx::transactional)
