@@ -568,6 +568,15 @@ unlimited), its source and the per-file limit; the dashboard ring (`/dashboard/s
 `error` = `FileSizeExceeded`, `UserQuotaExceeded` or `InstanceQuotaExceeded`, so the web app tells
 "this file is too big", "your space is full" and "the server is full — contact your administrator" apart.
 
+#### Atomic quota enforcement
+
+Document saves and content-row updates recheck positive storage growth under a PostgreSQL
+transaction advisory lock retained through commit. The lock is shared with audit writes to keep
+lock ordering consistent. It applies across API instances and to direct repository saves; writes
+therefore serialize at this boundary. The final check charges the document creator, including
+when another user edits the document. File/S3 writes still need their own error cleanup because
+they are not part of the database transaction.
+
 ### Audit and Compliance
 
 | Property | Default | Description |

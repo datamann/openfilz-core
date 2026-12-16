@@ -169,6 +169,9 @@ public class DocumentDAOImpl implements DocumentDAO, SqlQueryUtils {
 
     protected final DocumentRepository documentRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    protected org.openfilz.dms.service.quota.DocumentQuotaWriteGuard quotaWriteGuard;
+
     protected final DatabaseClient databaseClient;
 
     protected  final SqlUtils sqlUtils;
@@ -468,6 +471,11 @@ public class DocumentDAOImpl implements DocumentDAO, SqlQueryUtils {
 
     @Override
     public Mono<Document> updateContent(Document document, Json metadataPatch) {
+        return quotaWriteGuard.withLock(() -> quotaWriteGuard.check(document)
+                .then(Mono.defer(() -> updateContentAfterQuotaCheck(document, metadataPatch))));
+    }
+
+    private Mono<Document> updateContentAfterQuotaCheck(Document document, Json metadataPatch) {
         String metadataClause = metadataPatch == null ? ""
                 : ", metadata = coalesce(metadata, '{}'::jsonb) || :metadataPatch";
         DatabaseClient.GenericExecuteSpec query = databaseClient.sql("update documents set storage_path = :storagePath"

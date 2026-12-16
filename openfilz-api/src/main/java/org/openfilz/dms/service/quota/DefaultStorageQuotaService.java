@@ -138,6 +138,12 @@ public class DefaultStorageQuotaService implements StorageQuotaService, UserInfo
                 .then(Mono.defer(() -> checkInstance(additionalBytes)));
     }
 
+    @Override
+    public Mono<Void> checkStorageForUser(String username, Long additionalBytes) {
+        if (additionalBytes == null || additionalBytes <= 0) return Mono.empty();
+        return checkUser(username, additionalBytes).then(Mono.defer(() -> checkInstance(additionalBytes)));
+    }
+
     private Mono<Void> checkUser(String username, long additionalBytes) {
         return limit(username)
                 .flatMap(limit -> limit.limitBytes() == null

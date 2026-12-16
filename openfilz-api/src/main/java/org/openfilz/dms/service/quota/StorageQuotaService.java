@@ -31,6 +31,11 @@ public interface StorageQuotaService {
      */
     Mono<Void> checkStorage(Long additionalBytes);
 
+    /** Internal persistence boundary: charge the document owner, not an unrelated editor. */
+    default Mono<Void> checkStorageForUser(String username, Long additionalBytes) {
+        return checkStorage(additionalBytes);
+    }
+
     /** {@link #checkFileSize} then {@link #checkStorage} — what a new upload of {@code size} bytes must pass. */
     default Mono<Void> checkUpload(String filename, Long size) {
         return checkFileSize(filename, size).then(checkStorage(size));
