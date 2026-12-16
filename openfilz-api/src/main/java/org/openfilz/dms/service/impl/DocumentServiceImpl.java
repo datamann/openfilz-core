@@ -304,27 +304,41 @@ public class DocumentServiceImpl implements DocumentService, UserInfoService {
     }
 
     private Mono<? extends Resource> zipFolder(Flux<ChildElementInfo> children) {
-        return Mono.deferContextual(contextView ->
-                Mono.fromCallable(() -> Files.createTempFile("openfilz-download-", ".zip"))
-                        .subscribeOn(Schedulers.boundedElastic())
-                        .flatMap(tempFile -> {
-                            try {
-                                ZipArchiveOutputStream zos = new ZipArchiveOutputStream(
-                                        Files.newOutputStream(tempFile));
-                                return children
-                                        .concatMap(element -> addDocumentToZip(element, zos))
-                                        .then(Mono.just(true))
-                                        .doOnTerminate(() -> closeOutputStream(zos))
-                                        .then(Mono.fromCallable(() -> toCleanupResource(tempFile)))
-                                        .doOnError(_ -> deleteTempFile(tempFile))
-                                        .subscribeOn(Schedulers.boundedElastic())
-                                        .contextWrite(contextView);
-                            } catch (IOException e) {
-                                deleteTempFile(tempFile);
-                                return Mono.<Resource>error(new StorageException("Failed to create zip file", e));
-                            }
-                        })
-        );
+        return createZip(zos -> children.concatMap(element -> addDocumentToZip(element, zos)).then());
+    }
+
+    private record ZipWork(Path path, ZipArchiveOutputStream stream) {}
+
+    private Mono<Resource> createZip(java.util.function.Function<ZipArchiveOutputStream, Mono<Void>> writer) {
+        return Mono.usingWhen(
+                Mono.fromCallable(() -> {
+                    Path path = Files.createTempFile("openfilz-download-", ".zip");
+                    try {
+                        return new ZipWork(path, new ZipArchiveOutputStream(Files.newOutputStream(path)));
+                    } catch (IOException e) {
+                        deleteTempFile(path);
+                        throw e;
+                    }
+                }).subscribeOn(Schedulers.boundedElastic()),
+                work -> Mono.defer(() -> writer.apply(work.stream()))
+                        .then(Mono.fromCallable(() -> {
+                            work.stream().close();
+                            return toCleanupResource(work.path());
+                        }).subscribeOn(Schedulers.boundedElastic())),
+                work -> Mono.empty(),
+                (work, error) -> cleanupZip(work),
+                this::cleanupZip)
+                .doOnDiscard(Resource.class, resource -> {
+                    try { deleteTempFile(resource.getFile().toPath()); }
+                    catch (IOException e) { log.warn("Could not clean discarded ZIP", e); }
+                });
+    }
+
+    private Mono<Void> cleanupZip(ZipWork work) {
+        return Mono.fromRunnable(() -> {
+            closeOutputStream(work.stream());
+            deleteTempFile(work.path());
+        }).subscribeOn(Schedulers.boundedElastic()).then();
     }
 
     private Mono<Boolean> addDocumentToZip(ChildElementInfo element, ZipArchiveOutputStream zos) {
@@ -826,40 +840,9 @@ public class DocumentServiceImpl implements DocumentService, UserInfoService {
         if (documentIds == null || documentIds.isEmpty()) {
             return Mono.error(new IllegalArgumentException("Document IDs list cannot be empty."));
         }
-        return Mono.deferContextual(contextView ->
-                getConnectedUserEmail().flatMap(connectedUserEmail ->
-                        Mono.fromCallable(() -> Files.createTempFile("openfilz-download-", ".zip"))
-                                .subscribeOn(Schedulers.boundedElastic())
-                                .flatMap(tempFile -> {
-                                    try {
-                                        ZipArchiveOutputStream zos = new ZipArchiveOutputStream(
-                                                Files.newOutputStream(tempFile));
-                                        return documentDAO.getElementsAndChildren(documentIds, connectedUserEmail)
-                                                .collectList()
-                                                .flatMap(docs -> {
-                                                    if (docs.isEmpty()) {
-                                                        log.warn("No documents found for the provided IDs. Returning empty zip.");
-                                                        return Mono.just(true);
-                                                    }
-                                                    if (docs.size() != documentIds.size()) {
-                                                        log.warn("Some requested documents were not files or not found. Zipping available files.");
-                                                    }
-                                                    return Flux.fromIterable(docs)
-                                                            .concatMap(doc -> addDocumentToZip(doc, zos))
-                                                            .then(Mono.just(true));
-                                                })
-                                                .doOnTerminate(() -> closeOutputStream(zos))
-                                                .then(Mono.fromCallable(() -> toCleanupResource(tempFile)))
-                                                .doOnError(_ -> deleteTempFile(tempFile))
-                                                .subscribeOn(Schedulers.boundedElastic())
-                                                .contextWrite(contextView);
-                                    } catch (IOException e) {
-                                        deleteTempFile(tempFile);
-                                        return Mono.<Resource>error(new StorageException("Failed to create zip file", e));
-                                    }
-                                })
-                )
-        );
+        return getConnectedUserEmail().flatMap(user -> createZip(zos ->
+                documentDAO.getElementsAndChildren(documentIds, user)
+                        .concatMap(doc -> addDocumentToZip(doc, zos)).then()));
     }
 
     private static void closeOutputStream(ZipArchiveOutputStream zos) {
