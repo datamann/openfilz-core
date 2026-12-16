@@ -51,8 +51,8 @@ består med **89 variabler i 3 deploymål**. Alle 13 PR-er er kontrollert som å
 auto-merge ved ferdigstilling.
 
 CI-workflowen [Backend remediation checks](https://github.com/datamann/openfilz-core/actions/workflows/backend-remediation.yml)
-tester PR-er mot developer. Linux-CI er startet for feature-branchene; sjekk den aktuelle PR-ens
-checks før du merger. Lokal testlogg: `/private/tmp/openfilz-remediation/combined-tests.log`.
+tester PR-er mot developer. **Linux-CI er grønn på alle 13 PR-er**, inkludert WebP-testene. CORS-PR-ens ekstra
+miljøvariabelkontroll er også grønn. Lokal testlogg: `/private/tmp/openfilz-remediation/combined-tests.log`.
 
 Den kjente WebP-bibliotekfeilen på macOS ARM er ikke en del av de 13 fiksene. `ImageUtilsTest`
 utelates fra den lokale samlede kjøringen; Linux-CI kjører også denne klassen.
