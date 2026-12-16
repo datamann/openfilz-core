@@ -38,6 +38,8 @@ import static org.openfilz.dms.enums.DocumentType.FILE;
 public class SaveDocumentServiceImpl implements SaveDocumentService, UserInfoService {
 
     protected final StorageService storageService;
+    @org.springframework.beans.factory.annotation.Autowired
+    protected org.openfilz.dms.service.StorageCleanupService storageCleanupService;
     protected final ObjectMapper objectMapper; // For JSONB processing
     protected final AuditService auditService; // For auditing
     protected final JsonUtils jsonUtils;
@@ -171,7 +173,7 @@ public class SaveDocumentServiceImpl implements SaveDocumentService, UserInfoSer
                 .flatMap(savedDoc -> {
                     // 3. Delete old file content from storage
                     if (oldStoragePath != null && !oldStoragePath.equals(newStoragePath)) {
-                        return storageService.deleteFile(oldStoragePath).thenReturn(savedDoc);
+                        return storageCleanupService.enqueue(oldStoragePath).thenReturn(savedDoc);
                     }
                     return Mono.just(savedDoc);
                 })

@@ -55,6 +55,9 @@ class ChecksumSaveDocumentServiceImplTest {
                 storageService, objectMapper, auditService, jsonUtils,
                 documentDAO, metadataPostProcessor, tx, storageQuotaService, checksumService,
                 integrityService);
+        service.storageCleanupService = org.mockito.Mockito.mock(org.openfilz.dms.service.StorageCleanupService.class);
+        org.mockito.Mockito.lenient().when(service.storageCleanupService.enqueue(org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(Mono.empty());
     }
 
     @Test

@@ -39,6 +39,8 @@ public class DocumentDefaultDeleteService implements DocumentDeleteService {
     protected final DocumentDAO documentDAO;
     protected final TransactionalOperator tx;
     protected final StorageService storageService;
+    @org.springframework.beans.factory.annotation.Autowired
+    protected org.openfilz.dms.service.StorageCleanupService storageCleanupService;
     protected final AuditService auditService;
     protected final MetadataPostProcessor metadataPostProcessor;
 
@@ -50,7 +52,7 @@ public class DocumentDefaultDeleteService implements DocumentDeleteService {
                         .switchIfEmpty(Mono.error(new DocumentNotFoundException(docId)))
                         .filter(doc -> doc.getType() == FILE) // Ensure it's a file
                         .switchIfEmpty(Mono.error(new OperationForbiddenException("ID " + docId + " is a folder. Use delete folders API.")))
-                        .flatMap(document -> storageService.deleteFile(document.getStoragePath())
+                        .flatMap(document -> storageCleanupService.enqueue(document.getStoragePath())
                                 .then(documentDAO.delete(document)))
                         .then(auditService.logAction(AuditAction.DELETE_FILE, FILE, docId))
                         .as(tx::transactional)
@@ -66,7 +68,7 @@ public class DocumentDefaultDeleteService implements DocumentDeleteService {
                 .flatMap(folder -> {
                     // 1. Delete child files
                     Mono<Void> deleteChildFiles = getChildrenDocumentsToDelete(folderId, FILE)
-                            .flatMap(file -> storageService.deleteFile(file.getStoragePath())
+                            .flatMap(file -> storageCleanupService.enqueue(file.getStoragePath())
                                     .then(documentDAO.delete(file))
                                     .then(auditService.logAction(DELETE_FILE_CHILD, FILE, file.getId(), new DeleteAudit(folderId)))
                                     .as(tx::transactional)

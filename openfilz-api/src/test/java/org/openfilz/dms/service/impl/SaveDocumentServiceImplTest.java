@@ -63,6 +63,9 @@ class SaveDocumentServiceImplTest {
     void setUp() {
         service = new SaveDocumentServiceImpl(storageService, objectMapper, auditService, jsonUtils,
                 documentDAO, metadataPostProcessor, tx, storageQuotaService);
+        service.storageCleanupService = org.mockito.Mockito.mock(org.openfilz.dms.service.StorageCleanupService.class);
+        org.mockito.Mockito.lenient().when(service.storageCleanupService.enqueue(org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(Mono.empty());
         lenient().when(tx.transactional(any(Mono.class))).thenAnswer(inv -> inv.getArgument(0));
         lenient().when(filePart.filename()).thenReturn("big.bin");
         lenient().when(filePart.headers()).thenReturn(new HttpHeaders());

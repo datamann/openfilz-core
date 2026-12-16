@@ -1537,3 +1537,12 @@ make clean
 # Start fresh
 make up
 ```
+
+
+### Deferred physical file deletion
+
+Hard deletes and content replacements enqueue old storage paths in `storage_cleanup` in the same
+transaction as the document change. A worker runs every minute (`openfilz.storage-cleanup.interval`)
+and retries failed physical deletions. An uncommitted or rolled-back deletion cannot remove file
+content. Paths still referenced by a document, including the recycle bin, are retained. Monitor this
+table and worker warnings for a growing backlog; disk space is reclaimed asynchronously.
