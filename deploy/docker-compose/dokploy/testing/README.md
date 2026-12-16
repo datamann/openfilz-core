@@ -106,3 +106,11 @@ og bygger de nye fiksene fra checkoutet ditt, fremfor å bruke et eldre publiser
 
 Referanser: [Dokploy Compose-domener](https://docs.dokploy.com/docs/core/docker-compose/domains),
 [Keycloak realm-import](https://www.keycloak.org/server/importExport).
+
+## Verifisert lokalt
+
+Compose-konfigurasjon og realm-JSON validerer. Begge Dockerfiles er bygget, og hele stacken
+har startet med healthy-tjenester. En isolert test bekreftet JWT-innlogging/roller/audience,
+opplasting og nedlasting, innholdserstatning, MinIO-versjonshistorikk og versjonsrestore,
+papirkurv/restore og CORS. API-et avviste også uautentiserte dokumentkall.
+Testen brukte HTTP på localhost; DNS og TLS konfigureres gjennom Dokploy som beskrevet over.
