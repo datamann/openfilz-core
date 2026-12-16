@@ -22,4 +22,5 @@ jobs:
         run: |
           docker compose --env-file deploy/docker-compose/dokploy/testing/.env.example \
             -f deploy/docker-compose/dokploy/testing/compose.yaml config --quiet
+          python3 deploy/docker-compose/dokploy/testing/validate-compose.py
           python3 -m json.tool deploy/docker-compose/dokploy/testing/sso-client.example.json >/dev/null

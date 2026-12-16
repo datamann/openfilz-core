@@ -1,7 +1,7 @@
-# Test OpenFilz på Dokploy med eksisterende SSO
+# Test OpenFilz på Dokploy med valgfri SSO
 
 API-et bygges fra Git-branchen du velger i Dokploy. Innlogging skjer i din eksisterende Keycloak
-på **https://sso.sbsivertsen.no**. Compose-filen oppretter ingen Keycloak-tjeneste eller SSO-database.
+på **https://sso.sbsivertsen.no**, eller kan slås av for testing som beskrevet nedenfor. Compose-filen oppretter ingen Keycloak-tjeneste eller SSO-database.
 
 Inkludert: webgrensesnitt, API, PostgreSQL og MinIO med versjonering. Du kan teste filer, mapper,
 papirkurv, TUS, versjoner, kvoter, audit, workflows og signering. AI kan slås på separat.
@@ -55,6 +55,35 @@ navnet `keycloak` brukes til oppslag.
 Generer de to passordene hver for seg, for eksempel med `openssl rand -hex 24`.
 Ingen OAuth client secret skal legges i frontend: dette er en offentlig SPA-klient med PKCE.
 Ikke endre databasepassord etter første oppstart uten også å endre passordet i databasen.
+
+### Test først uten SSO
+
+Sett begge variablene i Dokploy **Environment**:
+
+```dotenv
+OPENFILZ_SECURITY_NO_AUTH=true
+NG_APP_AUTHENTICATION_ENABLED=false
+```
+
+`SSO_ISSUER_URL`, `SSO_CLIENT_ID`, `SSO_API_AUDIENCE` og `SSO_JWK_SET_URI` kan da fjernes
+eller stå tomme. Compose kan starte uten dem. Loopback-adressen i den rendrerte konfigurasjonen
+er en ubrukt reserveverdi når autentisering er av; ingen Keycloak-container startes.
+Redeploy etter at variablene er lagret. Begge verdiene må endres sammen.
+
+Dette gir tilgang **uten innlogging**, ikke lokale brukere og passord. Begrens både web og API
+til et privat testmiljø/VPN når dette er aktivert. Brukerkvoter og audit har heller ingen
+innlogget bruker å skille på.
+
+Denne compose-filen inkluderer allerede frontend: pek webdomenet til `openfilz-web`, port `8080`,
+og API-domenet til `openfilz-api`, port `8080`. Unngå at en separat frontend-app også har samme
+webdomene. Hvis du beholder en separat frontend, må dens compose-fil også sette
+`NG_APP_AUTHENTICATION_ENABLED: 'false'` og slutte å kreve `KEYCLOAK_AUTHORITY` med `${VAR:?...}`
+(for eksempel bruk `NG_APP_AUTHENTICATION_AUTHORITY: ${KEYCLOAK_AUTHORITY:-}`). Backendens
+miljøvariabler endrer ikke en separat Dokploy-app.
+
+For å slå på SSO igjen, sett `OPENFILZ_SECURITY_NO_AUTH=false`,
+`NG_APP_AUTHENTICATION_ENABLED=true` og fyll inn en fungerende `SSO_ISSUER_URL` samt klient-ID
+i begge appene. Standardverdiene beholder autentisering på når flaggene ikke er satt.
 
 ## 3. OAuth/OIDC-klient i eksisterende Keycloak
 
@@ -134,13 +163,14 @@ Du kan fjerne `KEYCLOAK_HOSTNAME`, `KEYCLOAK_DB_PASSWORD`, `KEYCLOAK_ADMIN` og
 `KEYCLOAK_ADMIN_PASSWORD` fra OpenFilz sitt Environment. De brukes ikke lenger.
 Gamle SSO-volumes slettes ikke av denne endringen; OpenFilz-database og dokumentvolum bevares.
 
-Deploy med nytt bygg, og logg inn i webgrensesnittet med en eksisterende SSO-bruker som har
-OpenFilz-gruppene. Det opprettes ingen lokal testbruker automatisk.
+Deploy med nytt bygg. Ved SSO: logg inn med en eksisterende bruker som har OpenFilz-gruppene.
+Ved testing uten SSO: webgrensesnittet skal åpne uten innlogging. Det opprettes ingen lokal testbruker.
 
 ## 5. Kontroll og valgfrie funksjoner
 
 - API-health: `https://<API_HOSTNAME>/actuator/health` → `UP`.
-- Åpne webgrensesnittet: innlogging skal gå til **sso.sbsivertsen.no** og tilbake til webdomenet.
+- Åpne webgrensesnittet: ved SSO skal innlogging gå til **sso.sbsivertsen.no** og tilbake.
+  Uten SSO skal grensesnittet åpne uten å kontakte Keycloak.
 - `401` ved gyldig innlogging: kontroller issuer, access-tokenets audience og JWK-adresse.
 - `403`: kontroller `groups`, fulle gruppestier og gruppetildeling, eller realm-roller ved alternativ modus.
 - Test opplasting, erstatning, versjonsrestore, papirkurv/restore, kvoter og TUS.
@@ -154,6 +184,11 @@ BYOK krever også `AI_USER_SETTINGS_ENABLED=true` og `AI_SETTINGS_ENCRYPTION_KEY
 Named volumes beholder PostgreSQL-data, dokumenter, versjoner og modellcache ved redeploy.
 API-et bygges fra checkoutet ditt, fremfor å bruke et eldre publisert API-image.
 Det eldre full-stack-oppsettet i `../compose.yaml` er separat og blir ikke endret her.
+
+Validering av no-auth-oppsettet: stacken startet med tom `SSO_ISSUER_URL` og uten Keycloak.
+API-health, frontend-HTML og miljøkonfigurasjon, opplasting/nedlasting uten token og CORS ble
+verifisert mot en isolert lokal Docker-stack. CI kontrollerer både no-auth og SSO-konfigurasjon
+med `python3 deploy/docker-compose/dokploy/testing/validate-compose.py`.
 
 Referanser: [Keycloak OIDC-endepunkter](https://www.keycloak.org/securing-apps/oidc-layers),
 [Keycloak klienter og mappere](https://www.keycloak.org/docs/latest/server_admin/index.html),
