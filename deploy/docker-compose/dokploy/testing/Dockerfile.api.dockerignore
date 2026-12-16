@@ -1,0 +1,7 @@
+**
+!pom.xml
+!openfilz-api/
+!openfilz-api/pom.xml
+!openfilz-api/src/
+!openfilz-api/src/main/
+!openfilz-api/src/main/**
