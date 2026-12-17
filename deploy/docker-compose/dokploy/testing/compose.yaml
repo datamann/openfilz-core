@@ -36,6 +36,33 @@ services:
       retries: 12
       start_period: 20s
 
+  opensearch:
+    image: ${OPENSEARCH_IMAGE:-opensearchproject/opensearch:3.10.0}
+    restart: unless-stopped
+    mem_limit: ${OPENSEARCH_MEM_LIMIT:-1536m}
+    environment:
+      discovery.type: single-node
+      # Small test deployment: avoid requiring host vm.max_map_count changes.
+      node.store.allow_mmap: 'false'
+      OPENSEARCH_JAVA_OPTS: ${OPENSEARCH_JAVA_OPTS:--Xms512m -Xmx512m}
+      DISABLE_INSTALL_DEMO_CONFIG: 'true'
+      DISABLE_SECURITY_PLUGIN: 'true'
+      DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI: 'true'
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    volumes:
+      - search-index:/usr/share/opensearch/data
+    # No published port or Dokploy network: only the API's private network.
+    networks: [private]
+    healthcheck:
+      test: [CMD, curl, -fsS, 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s']
+      interval: 10s
+      timeout: 10s
+      retries: 18
+      start_period: 60s
+
   cache-init:
     image: busybox:1.37
     command: [sh, -ec, 'chown 10001:10001 /cache']
@@ -66,6 +93,12 @@ services:
       OPENFILZ_SECURITY_ROOT_GROUP: ${SSO_ROOT_GROUP:-OPENFILZ}
       OPENFILZ_SECURITY_CORS_ALLOWED_ORIGINS: ${PUBLIC_SCHEME:-https}://${WEB_HOSTNAME:?Set WEB_HOSTNAME}
       OPENFILZ_SECURITY_CORS_ALLOWED_HEADERS: ${OPENFILZ_SECURITY_CORS_ALLOWED_HEADERS:-}
+      OPENFILZ_FULLTEXT_ACTIVE: ${OPENFILZ_FULLTEXT_ACTIVE:-true}
+      OPENFILZ_FULLTEXT_OPENSEARCH_HOST: opensearch
+      OPENFILZ_FULLTEXT_OPENSEARCH_PORT: '9200'
+      OPENFILZ_FULLTEXT_OPENSEARCH_SCHEME: http
+      OPENFILZ_FULLTEXT_OPENSEARCH_USERNAME: ''
+      OPENFILZ_FULLTEXT_OPENSEARCH_PASSWORD: ''
       STORAGE_TYPE: minio
       MINIO_ENDPOINT: http://object-store:9000
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-openfilz-test}
@@ -109,6 +142,8 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
+      opensearch:
+        condition: service_healthy
       cache-init:
         condition: service_completed_successfully
     networks:
@@ -147,6 +182,7 @@ volumes:
   api-database:
   documents:
   model-cache:
+  search-index:
 
 networks:
   private:

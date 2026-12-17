@@ -3,13 +3,13 @@
 API-et bygges fra Git-branchen du velger i Dokploy. Innlogging skjer i din eksisterende Keycloak
 på **https://sso.sbsivertsen.no**, eller kan slås av for testing som beskrevet nedenfor. Compose-filen oppretter ingen Keycloak-tjeneste eller SSO-database.
 
-Inkludert: webgrensesnitt, API, PostgreSQL og MinIO med versjonering. Du kan teste filer, mapper,
+Inkludert: webgrensesnitt, API, PostgreSQL, MinIO med versjonering og OpenSearch for innholdssøk. Du kan teste filer, mapper,
 papirkurv, TUS, versjoner, kvoter, audit, workflows og signering. AI kan slås på separat.
-OnlyOffice, OpenSearch og miniatyrbilder inngår ikke i dette oppsettet.
+OnlyOffice og miniatyrbilder inngår ikke i dette oppsettet.
 
 Frontend bruker `OPENFILZ_WEB_IMAGE` og standardplattform `linux/amd64`. ARM-servere trenger
 Docker-emulering eller et eget ARM-image og tilsvarende `OPENFILZ_WEB_PLATFORM`.
-Sett av omtrent 4 GB RAM til kjøring og gjerne 8 GB ved første imagebygging. Maven-avhengigheter
+Sett av omtrent 5–6 GB RAM til kjøring og gjerne 8 GB ved første imagebygging. Maven-avhengigheter
 caches mellom bygg.
 
 ## 1. Kilde og Compose-fil
@@ -166,6 +166,28 @@ Gamle SSO-volumes slettes ikke av denne endringen; OpenFilz-database og dokument
 Deploy med nytt bygg. Ved SSO: logg inn med en eksisterende bruker som har OpenFilz-gruppene.
 Ved testing uten SSO: webgrensesnittet skal åpne uten innlogging. Det opprettes ingen lokal testbruker.
 
+### Innholdssøk
+
+`OPENFILZ_FULLTEXT_ACTIVE=true` er standard i denne compose-filen. API-et bruker OpenSearch
+på privat nettverk og venter til den er klar før oppstart. OpenSearch har eget volum `search-index`,
+ingen publisert port og ingen domenekobling. Den bruker én node og 512 MB Java-heap med
+minnegrense 1536 MB. `OPENSEARCH_JAVA_OPTS` og `OPENSEARCH_MEM_LIMIT` kan justeres sammen.
+Mmap er avslått for dette testoppsettet, så ingen endring av vertens `vm.max_map_count` er nødvendig.
+
+Etter oppgradering: redeploy fra siste commit i branchen. Last opp en **ny** TXT, PDF med tekst
+eller DOCX som inneholder et unikt ord som ikke finnes i filnavnet. Vent noen sekunder før du
+søker etter ordet i webgrensesnittet; tekstuthenting og indeksering skjer asynkront. Innholdssøk
+krever ikke SSO eller AI. Skannede bilder/PDF-er uten tekstlag trenger OCR, som ikke er satt opp her.
+
+Filer som ble lastet opp mens innholdssøk var avslått, blir ikke automatisk etterindeksert ved
+redeploy. For denne testen: last opp en ny fil eller en kopi med nytt filnavn. En senere
+innholdsendring utløser også indeksering. Å erstatte med nøyaktig samme innhold kan bli hoppet over
+av checksum-kontrollen og skal ikke brukes som etterindeksering.
+Ikke slett database-, dokument- eller indeksvolumer for å aktivere søk.
+
+`OPENFILZ_FULLTEXT_ACTIVE=false` slår av API-ets innholdsindeksering, men OpenSearch-containeren
+beholdes i dette oppsettet. Da søker API-et i feltene som støttes av databasesøket, ikke filinnhold.
+
 ## 5. Kontroll og valgfrie funksjoner
 
 - API-health: `https://<API_HOSTNAME>/actuator/health` → `UP`.
@@ -181,7 +203,7 @@ Valgfritt: sett `SMTP_*` for e-post. AI trenger `OPENFILZ_AI_ACTIVE=true`, en st
 Brukerdefinerte AI-servere må godkjennes i `OPENFILZ_AI_ALLOWED_BASE_URLS`.
 BYOK krever også `AI_USER_SETTINGS_ENABLED=true` og `AI_SETTINGS_ENCRYPTION_KEY`.
 
-Named volumes beholder PostgreSQL-data, dokumenter, versjoner og modellcache ved redeploy.
+Named volumes beholder PostgreSQL-data, dokumenter, versjoner, søkeindeks og modellcache ved redeploy.
 API-et bygges fra checkoutet ditt, fremfor å bruke et eldre publisert API-image.
 Det eldre full-stack-oppsettet i `../compose.yaml` er separat og blir ikke endret her.
 
@@ -189,7 +211,11 @@ Validering av no-auth-oppsettet: stacken startet med tom `SSO_ISSUER_URL` og ute
 API-health, frontend-HTML og miljøkonfigurasjon, opplasting/nedlasting uten token og CORS ble
 verifisert mot en isolert lokal Docker-stack. CI kontrollerer både no-auth og SSO-konfigurasjon
 med `python3 deploy/docker-compose/dokploy/testing/validate-compose.py`.
+Etter at OpenSearch ble inkludert, ble en TXT og en PDF med tekstlag lastet opp i en ny isolert
+stack. GraphQL `searchDocuments` fant begge på unike ord som bare fantes i innholdet, og et
+ukjent ord ga ingen treff. Testen brukte verken SSO eller AI.
 
-Referanser: [Keycloak OIDC-endepunkter](https://www.keycloak.org/securing-apps/oidc-layers),
+Referanser: [OpenSearch Docker-oppsett](https://docs.opensearch.org/latest/install-and-configure/install-opensearch/docker/),
+[Keycloak OIDC-endepunkter](https://www.keycloak.org/securing-apps/oidc-layers),
 [Keycloak klienter og mappere](https://www.keycloak.org/docs/latest/server_admin/index.html),
 [Dokploy Compose-domener](https://docs.dokploy.com/docs/core/docker-compose/domains).
