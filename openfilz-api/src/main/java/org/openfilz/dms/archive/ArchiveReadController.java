@@ -24,18 +24,29 @@ public class ArchiveReadController {
                     value.document().getName(),value.document().getSize(),value.document().getCreatedAt());
         }
     }
+    public record FilePage(java.util.List<FileInfo> documents,boolean hasMore,int page,int size) { }
     private final ArchiveDocumentAccess access;
     private final StorageService storage;
-    public ArchiveReadController(ArchiveDocumentAccess access,StorageService storage) { this.access=access;this.storage=storage; }
+    private final ArchiveAccessAudit audit;
+    public ArchiveReadController(ArchiveDocumentAccess access,StorageService storage,ArchiveAccessAudit audit) { this.access=access;this.storage=storage;this.audit=audit; }
     @GetMapping("/context")
     public Mono<ArchivePolicyClient.Snapshot> context(@AuthenticationPrincipal Jwt jwt) {return access.scope(identity(jwt));}
     @GetMapping("/documents")
-    public Flux<FileInfo> list(@AuthenticationPrincipal Jwt jwt) {return access.list(identity(jwt)).map(FileInfo::of);}
+    public Mono<ResponseEntity<FilePage>> list(@AuthenticationPrincipal Jwt jwt,
+            @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) {
+        if(page<0 || size<1 || size>100 || (long)page*size+size>10000)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        var context=identity(jwt);
+        return access.list(context).skip((long)page*size).take(size+1L).map(FileInfo::of).collectList()
+                .flatMap(files->audit.record(context,ArchiveAccessAudit.Action.LIST_AUTHORIZED,null).thenReturn(files))
+                .map(files->ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new FilePage(java.util.List.copyOf(files.subList(0,Math.min(size,files.size()))),files.size()>size,page,size)));
+    }
     @GetMapping("/documents/{id}")
-    public Mono<FileInfo> info(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id) {return access.read(identity(jwt),id).map(FileInfo::of);}
+    public Mono<FileInfo> info(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id) {var context=identity(jwt);return access.read(context,id).flatMap(value->audit.record(context,ArchiveAccessAudit.Action.READ_AUTHORIZED,id).thenReturn(FileInfo.of(value)));}
     @GetMapping("/documents/{id}/download")
     public Mono<ResponseEntity<Resource>> download(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id) {
-        return access.read(identity(jwt),id).flatMap(value->storage.loadFile(value.document().getStoragePath())
+        var context=identity(jwt);
+        return access.read(context,id).flatMap(value->audit.record(context,ArchiveAccessAudit.Action.DOWNLOAD_AUTHORIZED,id)
+                .then(storage.loadFile(value.document().getStoragePath()))
                 .map(resource->ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_OCTET_STREAM)
                         .header("X-Content-Type-Options","nosniff")
                         .header(HttpHeaders.CONTENT_DISPOSITION,ContentDisposition.attachment()

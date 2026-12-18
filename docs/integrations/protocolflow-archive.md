@@ -74,3 +74,18 @@ instead of falling back to global search. More than 20,000 authorized catalog
 entries also fails closed until a larger-scope indexing strategy is implemented;
 the permission filter is never truncated or removed. As with existing OpenFile,
 content appears after asynchronous extraction/indexing completes.
+
+## Audit and bounded listing (OF6)
+
+Authorized list/details/download/search operations insert append-only
+`archive_access_audit` entries before returning data. Entries contain the actual
+verified issuer/subject, workspace, access context and document ID where applicable;
+queries, tokens and credentials are omitted. The action records authorization,
+not confirmation that the client consumed a whole download. Database triggers
+reject audit updates/deletes. Existing upload audit additionally uses the stable
+issuer-qualified actor key, with issuer/subject preserved in provenance.
+
+Listing accepts zero-based `page` and `size` (1..100, first 10,000 results) and
+returns `{documents,hasMore,page,size}`. At most one extra authorized result is read
+to determine `hasMore`; neither a global count nor another workspace's documents
+are exposed. The web client must use this contract rather than the legacy API.

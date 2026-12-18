@@ -23,7 +23,7 @@ class ArchiveSearchControllerTest {
     IndexNameProvider index=mock(IndexNameProvider.class);
     ObjectProvider<OpenSearchAsyncClient> clients=mock(ObjectProvider.class);
     ObjectProvider<IndexNameProvider> indexes=mock(ObjectProvider.class);
-    ArchiveSearchController search=new ArchiveSearchController(access,origins,clients,indexes);
+    ArchiveSearchController search=new ArchiveSearchController(access,origins,clients,indexes,mock(ArchiveAccessAudit.class));
     UUID workspace=UUID.randomUUID(),meeting=UUID.randomUUID(),visible=UUID.randomUUID(),privateId=UUID.randomUUID();
     ArchiveAccessContext context=new ArchiveAccessContext(new OidcActor("https://issuer",UUID.randomUUID().toString()),workspace,UUID.randomUUID(),Set.of("READER"));
     ArchiveDocumentOrigin origin(UUID id,ArchiveDocumentKind kind,UUID tenant) {
