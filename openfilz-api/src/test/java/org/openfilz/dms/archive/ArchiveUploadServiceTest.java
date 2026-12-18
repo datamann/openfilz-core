@@ -29,7 +29,8 @@ class ArchiveUploadServiceTest {
     DocumentRepository repository=mock(DocumentRepository.class);
     TransactionalOperator tx=mock(TransactionalOperator.class);
     StorageCleanupService cleanup=mock(StorageCleanupService.class);
-    ArchiveUploadService uploads=new ArchiveUploadService(access,origins,documents,repository,tx,cleanup);
+    StorageService storage=mock(StorageService.class);
+    ArchiveUploadService uploads=new ArchiveUploadService(access,origins,documents,repository,storage,tx,cleanup);
     UUID workspace=UUID.randomUUID(),meeting=UUID.randomUUID(),id=UUID.randomUUID();
     ArchiveAccessContext context=new ArchiveAccessContext(new OidcActor("https://issuer",UUID.randomUUID().toString()),workspace,UUID.randomUUID(),Set.of("READER","CONTRIBUTOR"));
     FilePart file=mock(FilePart.class);
@@ -42,6 +43,7 @@ class ArchiveUploadServiceTest {
         when(file.content()).thenReturn(Flux.defer(()->Flux.just(DefaultDataBufferFactory.sharedInstance.wrap("test".getBytes(StandardCharsets.UTF_8)))));
         when(tx.transactional(any(Mono.class))).thenAnswer(invocation->invocation.getArgument(0));
         when(access.scope(context)).thenReturn(Mono.just(scope(true)));
+        doReturn(Mono.just(new org.springframework.core.io.ByteArrayResource("test".getBytes(StandardCharsets.UTF_8)))).when(storage).loadFile(anyString());
     }
     @Test void onlyMeetingScopedAttachmentsAreCreatedAndHashUsesActualBytes() {
         when(documents.uploadDocument(any(),isNull(),isNull(),eq(java.util.Map.of()),eq(true))).thenAnswer(invocation->{
