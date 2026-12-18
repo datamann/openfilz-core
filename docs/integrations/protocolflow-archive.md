@@ -89,3 +89,43 @@ Listing accepts zero-based `page` and `size` (1..100, first 10,000 results) and
 returns `{documents,hasMore,page,size}`. At most one extra authorized result is read
 to determine `hasMore`; neither a global count nor another workspace's documents
 are exposed. The web client must use this contract rather than the legacy API.
+
+## Canonical machine ingestion (OF7)
+
+Enable `openfilz.archive.ingest.enabled=true` only in the dedicated archive API.
+Configure `openfilz.archive.policy.ingestion-uri` for Protokollflyt's internal
+`/api/internal/openfile/ingestion` route and the expected
+`openfilz.archive.ingest.client-id` (default `protocolflow-archive-worker`).
+
+`POST /api/v1/archive/ingest/{job}` accepts one multipart file. A verified access
+token must identify the dedicated worker, carry `archive.ingest`, and bind the
+exact job, active lease and workspace. OpenFile independently obtains immutable
+source metadata through its machine-authenticated policy client; browser fields
+cannot choose workspace, meeting, kind, source/version, filename or initiator.
+Policy is checked again before provenance is committed.
+
+The shared upload transaction hashes the stored object as a bounded stream on the
+blocking-I/O scheduler. It compares those bytes to Protokollflyt's frozen PDF hash,
+so storage retries and multipart length declarations cannot change the reference.
+Existing actual-byte quotas remain enforced. User attachments use the same stored
+checksum path. Failed final writes roll back document/provenance and queue the
+captured object for durable orphan cleanup.
+
+Idempotency uses workspace, kind and stable source/version, with matching meeting
+and checksum required. Matching retries return the existing document ID; differing
+meeting or checksum returns 409. Concurrent deliveries rely on the protected unique
+source constraint: the losing transaction rolls back, its object is cleaned up,
+and the existing canonical ID is returned. No replace/delete route exists.
+
+Append-only ingestion receipts retain both the worker issuer/subject and the
+actual Protokollflyt initiator, job/lease, workspace, document and checksum. The
+protected origin attributes the document to that initiator; storage/quota upload
+audit identifies the technical worker. Approved PDF and signed copy are distinct
+canonical sources. OAuth Basic credentials are form-encoded before Base64 so
+random secrets containing `+` or `%` authenticate correctly.
+
+Validation: seven real PostgreSQL/R2DBC ingestion tests cover simultaneous delivery,
+lost acknowledgement, checksum rollback/orphan cleanup, workspace/meeting source
+binding, forbidden user tokens, signed-copy separation and both actor identities.
+Policy HTTP tests additionally reject lease substitution and verify special-character
+credentials, alongside meeting attachment and secured-read regressions.

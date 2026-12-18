@@ -49,4 +49,26 @@ class ArchivePolicyClientTest {
         for(String endpoint:Set.of("http://policy.example.test/auth","https://user:secret@policy.example.test/auth","https://policy.example.test/auth?target=other"))
             assertThatThrownBy(()->ArchivePolicyClient.requireSecureEndpoint(URI.create(endpoint))).isInstanceOf(IllegalArgumentException.class);
     }
+    @Test void oauthBasicCredentialsAreFormEncodedBeforeBase64() throws Exception {
+        try(var server=new MockWebServer()) {
+            server.start();server.enqueue(json("{\"access_token\":\"machine-token\",\"expires_in\":300}"));
+            server.enqueue(json(decision(context.workspaceId())));
+            var client=new ArchivePolicyClient(WebClient.builder(),server.url("/token").uri(),server.url("/policy").uri(),"policy+client","secret+with%chars");
+            client.current(context).block();
+            String basic=server.takeRequest().getHeader("Authorization").substring("Basic ".length());
+            assertThat(new String(java.util.Base64.getDecoder().decode(basic),java.nio.charset.StandardCharsets.UTF_8)).isEqualTo("policy%2Bclient:secret%2Bwith%25chars");
+        }
+    }
+    @Test void ingestionMetadataCannotSubstituteAnotherLease() throws Exception {
+        try(var server=new MockWebServer()) {
+            server.start();server.enqueue(json("{\"access_token\":\"machine-token\",\"expires_in\":300}"));
+            UUID job=UUID.randomUUID(),lease=UUID.randomUUID();
+            server.enqueue(json("{\"jobId\":\""+job+"\",\"leaseId\":\""+UUID.randomUUID()+"\"}"));
+            var client=client(server);
+            org.springframework.test.util.ReflectionTestUtils.setField(client,"ingestionUri",server.url("/ingest-policy").toString());
+            assertThatThrownBy(()->client.ingestion(job,lease).block()).isInstanceOfSatisfying(ResponseStatusException.class,
+                    error->assertThat(error.getStatusCode().value()).isEqualTo(503));
+        }
+    }
+
 }

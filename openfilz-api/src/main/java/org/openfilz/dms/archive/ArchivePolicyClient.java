@@ -34,6 +34,10 @@ public class ArchivePolicyClient {
     }
     record Request(UUID workspaceId,UUID accessContextId,UUID subject) { }
     record Credential(String access_token,Long expires_in) { }
+    public record Ingestion(UUID jobId,UUID leaseId,UUID workspaceId,UUID meetingId,String kind,UUID sourceId,int sourceVersion,
+            String filename,String checksum,String initiatorIssuer,UUID initiatorId) { }
+    @Value("${openfilz.archive.policy.ingestion-uri:}")
+    private String ingestionUri;
     private final WebClient client;
     private final URI policyUri;
     private final Mono<Credential> credential;
@@ -45,7 +49,7 @@ public class ArchivePolicyClient {
         requireSecureEndpoint(tokenUri); requireSecureEndpoint(policyUri);
         this.client=builder.clone().codecs(codecs->codecs.defaultCodecs().maxInMemorySize(2*1024*1024)).build();
         this.policyUri=policyUri;
-        this.credential=Mono.defer(()->client.post().uri(tokenUri).headers(headers->headers.setBasicAuth(clientId,secret))
+        this.credential=Mono.defer(()->client.post().uri(tokenUri).headers(headers->headers.setBasicAuth(java.net.URLEncoder.encode(clientId,java.nio.charset.StandardCharsets.UTF_8),java.net.URLEncoder.encode(secret,java.nio.charset.StandardCharsets.UTF_8)))
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                 .body(BodyInserters.fromFormData("grant_type","client_credentials").with("scope","policy.evaluate"))
                 .retrieve().bodyToMono(Credential.class).switchIfEmpty(Mono.error(new IllegalStateException("Missing machine token")))
@@ -73,6 +77,19 @@ public class ArchivePolicyClient {
                     }));
         }).onErrorMap(error-> !(error instanceof ResponseStatusException status && status.getStatusCode().value()==401),
                 error->new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Archive authorization unavailable",error));
+    }
+    public Mono<Ingestion> ingestion(UUID job,UUID lease) {
+        return Mono.defer(()-> {
+            if(ingestionUri==null || ingestionUri.isBlank())return Mono.error(new IllegalStateException("Ingestion policy endpoint missing"));
+            URI endpoint=URI.create(ingestionUri);requireSecureEndpoint(endpoint);
+            return credential.flatMap(token->client.post().uri(endpoint).headers(headers->headers.setBearerAuth(token.access_token()))
+                    .bodyValue(java.util.Map.of("jobId",job,"leaseId",lease)).retrieve()
+                    .onStatus(status->status.value()==403,response->response.releaseBody().then(Mono.just(new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Archive job lease inactive"))))
+                    .bodyToMono(Ingestion.class).timeout(Duration.ofSeconds(5)))
+                    .switchIfEmpty(Mono.error(new IllegalStateException("Missing ingestion decision")))
+                    .map(decision->{if(!job.equals(decision.jobId()) || !lease.equals(decision.leaseId()))throw new IllegalStateException("Ingestion lease mismatch");return decision;});
+        }).onErrorMap(error->!(error instanceof ResponseStatusException status && status.getStatusCode().value()==401),
+                error->new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Ingestion authorization unavailable",error));
     }
     static void requireSecureEndpoint(URI uri) {
         boolean local=uri.getHost()!=null && List.of("localhost","127.0.0.1","[::1]").contains(uri.getHost());
