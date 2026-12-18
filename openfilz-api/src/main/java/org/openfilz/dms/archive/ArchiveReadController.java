@@ -33,10 +33,10 @@ public class ArchiveReadController {
     public Mono<ArchivePolicyClient.Snapshot> context(@AuthenticationPrincipal Jwt jwt) {return access.scope(identity(jwt));}
     @GetMapping("/documents")
     public Mono<ResponseEntity<FilePage>> list(@AuthenticationPrincipal Jwt jwt,
-            @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) {
+            @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,@RequestParam(required=false) UUID meetingId) {
         if(page<0 || size<1 || size>100 || (long)page*size+size>10000)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         var context=identity(jwt);
-        return access.list(context).skip((long)page*size).take(size+1L).map(FileInfo::of).collectList()
+        return access.list(context).filter(value->meetingId==null || meetingId.equals(value.origin().meetingId())).skip((long)page*size).take(size+1L).map(FileInfo::of).collectList()
                 .flatMap(files->audit.record(context,ArchiveAccessAudit.Action.LIST_AUTHORIZED,null).thenReturn(files))
                 .map(files->ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new FilePage(java.util.List.copyOf(files.subList(0,Math.min(size,files.size()))),files.size()>size,page,size)));
     }
