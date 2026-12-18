@@ -17,6 +17,7 @@ import static java.util.List.of;
 /**
  * Where role information lives in the caller's JWT ({@code openfilz.security.role-token-lookup}):
  * <ul>
+ *   <li>{@code CLAIMS} — a provider-neutral top-level {@code roles} array;</li>
  *   <li>{@code REALM_ACCESS} (default) — Keycloak realm roles, claim {@code realm_access.roles};</li>
  *   <li>{@code GROUPS} — Keycloak group membership, claim {@code groups} with full paths, a role
  *       being granted only by the exact path {@code /<root-group>/<ROLE>}
@@ -75,6 +76,10 @@ public class AutorizationMode {
         return name.isEmpty() ? DEFAULT_ROOT_GROUP : name;
     }
 
+    public boolean areRolesBasedOnClaims() {
+        return roleTokenLookup == RoleTokenLookup.CLAIMS;
+    }
+
     public boolean areRolesBasedOnGroups() {
         return rolesBasedOnGroups;
     }
@@ -102,6 +107,7 @@ public class AutorizationMode {
         List<String> names = List.copyOf(roles);
         Map<String, Object> claims = new LinkedHashMap<>();
         claims.put(REALM_ACCESS_CLAIM, Map.of(ROLES_CLAIM, names));
+        if (areRolesBasedOnClaims()) claims.put(ROLES_CLAIM, names);
         if (rolesBasedOnGroups) {
             claims.put(GROUPS_CLAIM, names.stream().map(this::groupPath).toList());
         }
