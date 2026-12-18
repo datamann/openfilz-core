@@ -32,15 +32,16 @@ public class ArchiveSearchController {
     }
     @GetMapping
     public Mono<ResponseEntity<Results>> search(@AuthenticationPrincipal Jwt jwt,@RequestParam String q,
-            @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) {
+            @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,@RequestParam(required=false) UUID meetingId) {
         var context=ArchiveReadController.identity(jwt);
-        return find(context,q,page,size).flatMap(result->audit.record(context,ArchiveAccessAudit.Action.SEARCH_AUTHORIZED,null).thenReturn(result))
+        return find(context,q,page,size,meetingId).flatMap(result->audit.record(context,ArchiveAccessAudit.Action.SEARCH_AUTHORIZED,null).thenReturn(result))
                 .map(result->ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result));
     }
-    Mono<Results> find(ArchiveAccessContext context,String query,int page,int size) {
+    Mono<Results> find(ArchiveAccessContext context,String query,int page,int size) { return find(context,query,page,size,null); }
+    Mono<Results> find(ArchiveAccessContext context,String query,int page,int size,UUID meetingId) {
         if(query==null || query.isBlank() || query.length()>500 || page<0 || size<1 || size>100 || (long)page*size+size>10000)
             return Mono.error(new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid search query or pagination"));
-        return access.scope(context).flatMapMany(scope->origins.inWorkspace(context.workspaceId()).filter(scope::allows))
+        return access.scope(context).flatMapMany(scope->origins.inWorkspace(context.workspaceId()).filter(scope::allows).filter(origin->meetingId==null || meetingId.equals(origin.meetingId())))
                 // Terms filters have a finite index limit. Never drop the authorization
                 // filter when a workspace exceeds capacity; refuse safely instead.
                 .take(20001).collectList().flatMap(allowed->{

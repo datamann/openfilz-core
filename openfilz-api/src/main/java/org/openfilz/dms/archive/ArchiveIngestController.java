@@ -39,7 +39,7 @@ public class ArchiveIngestController {
     @PostMapping(value="/{job}",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
     public Mono<ResponseEntity<Receipt>> ingest(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID job,@RequestPart("file") FilePart file) {
         try {
-            if(!worker.equals(jwt.getSubject()) || !Arrays.asList(jwt.getClaimAsString("scope").split(" ")).contains("archive.ingest"))
+            if(!worker.equals(jwt.getSubject()) || new org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter().convert(jwt).stream().noneMatch(authority->"SCOPE_archive.ingest".equals(authority.getAuthority())))
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN);
             if(!job.toString().equals(jwt.getClaimAsString("archive_job")))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
             UUID lease=UUID.fromString(jwt.getClaimAsString("archive_lease")),workspace=UUID.fromString(jwt.getClaimAsString("workspace_id"));

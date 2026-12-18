@@ -59,6 +59,11 @@ class ArchiveSearchControllerTest {
         when(access.scope(context)).thenReturn(Mono.error(new ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED)));
         assertThatThrownBy(()->search.find(context,"budget",0,20).block()).isInstanceOf(ResponseStatusException.class);verifyNoInteractions(client);
     }
+    @Test void selectedMeetingFilterRunsBeforeSearchAndCannotWidenPermissionScope() {
+        authorizedScope();
+        assertThat(search.find(context,"budget",0,20,UUID.randomUUID()).block().total()).isZero();
+        verifyNoInteractions(client);
+    }
     @Test void disabledSearchAndOversizedQueriesNeverFallBackToGlobalSearch() {
         authorizedScope();when(clients.getIfAvailable()).thenReturn(null);
         assertThatThrownBy(()->search.find(context,"budget",0,20).block()).isInstanceOfSatisfying(ResponseStatusException.class,
