@@ -33,3 +33,26 @@ annual meeting artifacts permitted by the fresh policy. A revoked context return
 No classic GUI or migration into a shared legacy dataset is supported in this mode.
 Uploads, full-text search, canonical ingestion and the confidential browser client
 are separate dependent changes. Do not enable a partially assembled deployment.
+
+## Meeting attachment uploads (OF4)
+
+`POST /api/v1/archive/documents?meetingId=<uuid>` accepts exactly one multipart
+`file`. It requires a verified CONTRIBUTOR token and fresh Protokollflyt secretary
+permission for that exact workspace and meeting. Permission is checked before
+storage and again after transfer. Names containing path separators/control
+characters are rejected. No parent folder, authority metadata, artifact type,
+source ID or version is accepted from the browser.
+
+Uploads always create `MEETING_ATTACHMENT` provenance. The SHA-256 is calculated
+from the transferred bytes, and the stable issuer-qualified actor key is used by
+existing storage/quota/audit services. The original issuer and subject are also
+retained separately in protected provenance. Existing actual-byte quota checks
+remain active. Duplicate names are allowed across workspaces without probing the
+global document namespace. Canonical artifacts can only enter via the separate
+machine ingestion endpoint.
+
+The document/audit/provenance writes share a reactive transaction. If the final
+policy/provenance step fails, it rolls back and queues the captured storage object
+for the existing durable orphan cleanup. No attachment becomes readable until
+protected provenance exists. This route offers no replace/move/delete operation
+and cannot modify an approved protocol or signed copy.
