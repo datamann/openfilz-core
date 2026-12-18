@@ -23,16 +23,19 @@ public class ArchiveSearchController {
     public record Results(long total,List<Hit> documents,int page,int size) { }
     private final ArchiveDocumentAccess access;
     private final ArchiveDocumentOrigins origins;
+    private final ArchiveAccessAudit audit;
     private final ObjectProvider<OpenSearchAsyncClient> clients;
     private final ObjectProvider<IndexNameProvider> indexes;
     public ArchiveSearchController(ArchiveDocumentAccess access,ArchiveDocumentOrigins origins,
-            ObjectProvider<OpenSearchAsyncClient> clients,ObjectProvider<IndexNameProvider> indexes) {
-        this.access=access;this.origins=origins;this.clients=clients;this.indexes=indexes;
+            ObjectProvider<OpenSearchAsyncClient> clients,ObjectProvider<IndexNameProvider> indexes,ArchiveAccessAudit audit) {
+        this.access=access;this.origins=origins;this.clients=clients;this.indexes=indexes;this.audit=audit;
     }
     @GetMapping
     public Mono<ResponseEntity<Results>> search(@AuthenticationPrincipal Jwt jwt,@RequestParam String q,
             @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) {
-        return find(ArchiveReadController.identity(jwt),q,page,size).map(result->ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result));
+        var context=ArchiveReadController.identity(jwt);
+        return find(context,q,page,size).flatMap(result->audit.record(context,ArchiveAccessAudit.Action.SEARCH_AUTHORIZED,null).thenReturn(result))
+                .map(result->ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result));
     }
     Mono<Results> find(ArchiveAccessContext context,String query,int page,int size) {
         if(query==null || query.isBlank() || query.length()>500 || page<0 || size<1 || size>100 || (long)page*size+size>10000)
