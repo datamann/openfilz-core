@@ -56,3 +56,21 @@ policy/provenance step fails, it rolls back and queues the captured storage obje
 for the existing durable orphan cleanup. No attachment becomes readable until
 protected provenance exists. This route offers no replace/move/delete operation
 and cannot modify an approved protocol or signed copy.
+
+## Permission-filtered full-text search (OF5)
+
+`GET /api/v1/archive/search?q=<text>&page=0&size=20` searches file names and
+extracted content. Queries are bounded to 500 characters, pages to the first
+10,000 hits and page size to 100. The live Protokollflyt decision and protected
+catalog determine allowed document IDs before OpenSearch executes its query.
+The query requires both the authorized-ID filter and `active=true`. Hits, plain
+text excerpts, total counts and pagination therefore share the same permission
+filter. No global suggestions, facets, dashboards or legacy GraphQL route is
+available in archive mode.
+
+If there are no permitted documents, search returns an empty result without
+contacting OpenSearch. If search is disabled/unavailable, the request returns 503
+instead of falling back to global search. More than 20,000 authorized catalog
+entries also fails closed until a larger-scope indexing strategy is implemented;
+the permission filter is never truncated or removed. As with existing OpenFile,
+content appears after asynchronous extraction/indexing completes.
