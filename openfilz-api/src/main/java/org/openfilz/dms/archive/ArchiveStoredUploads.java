@@ -39,19 +39,23 @@ final class ArchiveStoredUploads {
             if(!validFilename(file.filename()))return Mono.error(new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid archive filename"));
             var tracked=new AtomicReference<Document>();
             var actor=UsernamePasswordAuthenticationToken.authenticated(technicalActor.storageKey(),null,List.of());
-            return documents.uploadDocument(file,null,null,Map.of(),true).flatMap(saved->{
+            Mono<ArchiveReadController.FileInfo> transfer=documents.uploadDocument(file,null,null,Map.of(),true).flatMap(saved->{
                 if(saved.id()==null || saved.isError())return Mono.error(new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,"Archive upload failed"));
                 return repository.findByIdAndActive(saved.id(),true).switchIfEmpty(Mono.error(new IllegalStateException("Uploaded document missing")));
             }).doOnNext(tracked::set).flatMap(saved->storedChecksum(saved.getStoragePath()).flatMap(hash->{
                 if(expectedChecksum!=null && !expectedChecksum.equals(hash))return Mono.error(new ResponseStatusException(HttpStatus.CONFLICT,"Archive checksum mismatch"));
                 return Mono.defer(authorize).then(Mono.defer(()->origins.recordVerifiedSource(saved.getId(),provenance,meeting,kind,source,version,hash)))
                         .map(origin->ArchiveReadController.FileInfo.of(new ArchiveDocumentAccess.AuthorizedDocument(saved,origin)));
-            })).as(tx::transactional).contextWrite(ReactiveSecurityContextHolder.withAuthentication(actor))
-                    .onErrorResume(error->{var saved=tracked.get();
-                        return (saved==null?Mono.<Void>empty():cleanup.enqueue(saved.getStoragePath()))
-                                .onErrorResume(cleanupError->{error.addSuppressed(cleanupError);return Mono.empty();}).then(Mono.error(error));
-                    });
+            })).as(tx::transactional).contextWrite(ReactiveSecurityContextHolder.withAuthentication(actor));
+            return Mono.usingWhen(Mono.just(tracked),ignored->transfer,
+                    ignored->Mono.empty(),
+                    (ignored,error)->cleanup(tracked).onErrorResume(cleanupError->{error.addSuppressed(cleanupError);return Mono.empty();}),
+                    ignored->cleanup(tracked));
         });
+    }
+    private Mono<Void> cleanup(AtomicReference<Document> tracked) {
+        var saved=tracked.get();
+        return saved==null?Mono.empty():cleanup.enqueue(saved.getStoragePath());
     }
     /** Hash stored bytes, including storage retry behavior; never aggregate the object in memory. */
     private Mono<String> storedChecksum(String path) {

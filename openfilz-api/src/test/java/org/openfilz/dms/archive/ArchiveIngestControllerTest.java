@@ -88,9 +88,14 @@ class ArchiveIngestControllerTest {
         when(file.content()).thenReturn(Flux.defer(()->Flux.just(DefaultDataBufferFactory.sharedInstance.wrap(bytes))));return file;
     }
     Jwt jwt(String subject) {return Jwt.withTokenValue("verified-machine-token").header("alg","RS256").issuer(issuer).subject(subject)
-            .claim("scope","archive.ingest").claim("archive_job",job.toString()).claim("archive_lease",lease.toString()).claim("workspace_id",workspace.toString()).build();}
+            .claim("scope",List.of("archive.ingest")).claim("archive_job",job.toString()).claim("archive_lease",lease.toString()).claim("workspace_id",workspace.toString()).build();}
     long count(String table) {return database.sql("SELECT count(*) AS count FROM "+table).map(row->row.get("count",Long.class)).one().block();}
     UUID ingest(byte[] bytes) {return controller.ingest(jwt("protocolflow-archive-worker"),job,file(bytes)).block().getBody().id();}
+    @Test void oauthStandardSpaceDelimitedScopesAlsoRemainSupported() {
+        var token=Jwt.withTokenValue("verified-machine-token").header("alg","RS256").issuer(issuer).subject("protocolflow-archive-worker")
+                .claim("scope","archive.ingest archive.read").claim("archive_job",job.toString()).claim("archive_lease",lease.toString()).claim("workspace_id",workspace.toString()).build();
+        assertThat(controller.ingest(token,job,file(approved)).block().getBody().id()).isNotNull();
+    }
     @Test void canonicalUploadRecordsVerifiedProvenanceAndBothServiceAndActualInitiator() {
         UUID id=ingest(approved);var origin=origins.find(workspace,id).block();
         assertThat(origin.kind()).isEqualTo(ArchiveDocumentKind.APPROVED_PROTOCOL);assertThat(origin.sourceId()).isEqualTo(source);
@@ -148,6 +153,16 @@ class ArchiveIngestControllerTest {
         when(policy.ingestion(job,lease)).thenReturn(Mono.just(changed));
         assertThatThrownBy(()->ingest(approved)).isInstanceOfSatisfying(ResponseStatusException.class,error->assertThat(error.getStatusCode().value()).isEqualTo(409));
         assertThat(count("documents")).isEqualTo(1);
+    }
+
+    @Test void cancelledTransferRollsBackAndQueuesTheCapturedObjectForCleanup() throws Exception {
+        var ready=Sinks.<Void>empty();
+        when(policy.ingestion(job,lease)).thenReturn(Mono.just(metadata),Mono.defer(()->{ready.tryEmitEmpty();return Mono.never();}));
+        reactor.test.StepVerifier.create(controller.ingest(jwt("protocolflow-archive-worker"),job,file(approved)))
+                .then(()->ready.asMono().block(java.time.Duration.ofSeconds(5))).thenCancel().verify();
+        for(int attempt=0;attempt<50 && count("storage_cleanup")==0;attempt++)Thread.sleep(20);
+        assertThat(count("documents")).isZero();assertThat(count("archive_document_origin")).isZero();
+        assertThat(count("storage_cleanup")).isEqualTo(1);cleanup.cleanupBatch().block();assertThat(objects).isEmpty();
     }
 
 }

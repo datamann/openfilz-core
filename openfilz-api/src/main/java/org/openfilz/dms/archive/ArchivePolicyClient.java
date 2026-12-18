@@ -38,6 +38,7 @@ public class ArchivePolicyClient {
             String filename,String checksum,String initiatorIssuer,UUID initiatorId) { }
     @Value("${openfilz.archive.policy.ingestion-uri:}")
     private String ingestionUri;
+    private final boolean internalHttp;
     private final WebClient client;
     private final URI policyUri;
     private final Mono<Credential> credential;
@@ -45,8 +46,10 @@ public class ArchivePolicyClient {
             @Value("${openfilz.archive.policy.token-uri}") URI tokenUri,
             @Value("${openfilz.archive.policy.authorization-uri}") URI policyUri,
             @Value("${openfilz.archive.policy.client-id:openfilz-policy}") String clientId,
-            @Value("${openfilz.archive.policy.client-secret}") String secret) {
-        requireSecureEndpoint(tokenUri); requireSecureEndpoint(policyUri);
+            @Value("${openfilz.archive.policy.client-secret}") String secret,
+            @Value("${openfilz.archive.policy.allow-internal-http:false}") boolean internalHttp) {
+        requireSecureEndpoint(tokenUri,internalHttp); requireSecureEndpoint(policyUri,internalHttp);
+        this.internalHttp=internalHttp;
         this.client=builder.clone().codecs(codecs->codecs.defaultCodecs().maxInMemorySize(2*1024*1024)).build();
         this.policyUri=policyUri;
         this.credential=Mono.defer(()->client.post().uri(tokenUri).headers(headers->headers.setBasicAuth(java.net.URLEncoder.encode(clientId,java.nio.charset.StandardCharsets.UTF_8),java.net.URLEncoder.encode(secret,java.nio.charset.StandardCharsets.UTF_8)))
@@ -81,7 +84,7 @@ public class ArchivePolicyClient {
     public Mono<Ingestion> ingestion(UUID job,UUID lease) {
         return Mono.defer(()-> {
             if(ingestionUri==null || ingestionUri.isBlank())return Mono.error(new IllegalStateException("Ingestion policy endpoint missing"));
-            URI endpoint=URI.create(ingestionUri);requireSecureEndpoint(endpoint);
+            URI endpoint=URI.create(ingestionUri);requireSecureEndpoint(endpoint,internalHttp);
             return credential.flatMap(token->client.post().uri(endpoint).headers(headers->headers.setBearerAuth(token.access_token()))
                     .bodyValue(java.util.Map.of("jobId",job,"leaseId",lease)).retrieve()
                     .onStatus(status->status.value()==403,response->response.releaseBody().then(Mono.just(new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Archive job lease inactive"))))
@@ -91,10 +94,13 @@ public class ArchivePolicyClient {
         }).onErrorMap(error->!(error instanceof ResponseStatusException status && status.getStatusCode().value()==401),
                 error->new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Ingestion authorization unavailable",error));
     }
-    static void requireSecureEndpoint(URI uri) {
-        boolean local=uri.getHost()!=null && List.of("localhost","127.0.0.1","[::1]").contains(uri.getHost());
-        if(uri.getHost()==null || uri.getUserInfo()!=null || uri.getFragment()!=null || uri.getQuery()!=null ||
-                !("https".equals(uri.getScheme()) || local && "http".equals(uri.getScheme())))
-            throw new IllegalArgumentException("Policy endpoints require HTTPS (HTTP only on loopback), no userinfo/query/fragment");
+    static void requireSecureEndpoint(URI uri) {requireSecureEndpoint(uri,false);}
+    static void requireSecureEndpoint(URI uri,boolean internalHttp) {
+        String host=uri.getHost();
+        boolean local=host!=null && List.of("localhost","127.0.0.1","[::1]").contains(host);
+        boolean internal=internalHttp && host!=null && host.matches("[a-zA-Z][a-zA-Z0-9-]*");
+        if(host==null || uri.getUserInfo()!=null || uri.getFragment()!=null || uri.getQuery()!=null ||
+                !("https".equals(uri.getScheme()) || (local || internal) && "http".equals(uri.getScheme())))
+            throw new IllegalArgumentException("Policy endpoints require HTTPS, loopback, or explicit isolated service-name HTTP");
     }
 }
