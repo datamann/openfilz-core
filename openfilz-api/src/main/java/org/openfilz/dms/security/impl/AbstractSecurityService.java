@@ -174,6 +174,7 @@ public abstract class AbstractSecurityService implements SecurityService {
 
     @Override
     public boolean isAuthorized(JwtAuthenticationToken auth, List<String> anyRoles) {
+        if (autorizationMode.areRolesBasedOnClaims()) return anyRoles.stream().anyMatch(flatRoles(auth)::contains);
         if(autorizationMode.areRolesBasedOnGroups()) {
             return isInOneOfGroups(auth, anyRoles);
         }
@@ -182,10 +183,20 @@ public abstract class AbstractSecurityService implements SecurityService {
 
     @Override
     public boolean isAuthorized(JwtAuthenticationToken auth, String role) {
+        if (autorizationMode.areRolesBasedOnClaims()) return flatRoles(auth).contains(role);
         if(autorizationMode.areRolesBasedOnGroups()) {
             return hasGroup(auth, role);
         }
         return hasRealmRole(auth, role);
+    }
+
+    /** Malformed claims fail closed; no fallback to another provider's role claims. */
+    private List<String> flatRoles(JwtAuthenticationToken auth) {
+        Object claim = auth.getToken().getClaims().get(ROLES);
+        if (!(claim instanceof List<?> list) || list.stream().anyMatch(value -> !(value instanceof String))) {
+            return List.of();
+        }
+        return list.stream().map(String.class::cast).toList();
     }
 
     private boolean hasGroup(JwtAuthenticationToken auth, String groupSuffix) {
@@ -232,6 +243,7 @@ public abstract class AbstractSecurityService implements SecurityService {
 
     /** All-of counterpart of {@link #isAuthorized(JwtAuthenticationToken, List)} — same group/realm-role duality. */
     protected boolean hasAllRoles(JwtAuthenticationToken auth, List<String> requiredRoles) {
+        if (autorizationMode.areRolesBasedOnClaims()) return flatRoles(auth).containsAll(requiredRoles);
         if (autorizationMode.areRolesBasedOnGroups()) {
             return isInAllGroups(auth, requiredRoles);
         }

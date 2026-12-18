@@ -77,6 +77,22 @@ class RoleTokenLookupAuthorizationTest {
     // ------------------------------------------------------------------------------- GROUPS mode
 
     @Test
+    void claimsReadsOnlyTheProviderNeutralRolesArray() {
+        var service = service(mode(RoleTokenLookup.CLAIMS, null));
+        var token = Jwt.withTokenValue("test").header("alg", "RS256")
+                .claim("roles", List.of("READER")).build();
+        var auth = new JwtAuthenticationToken(token);
+        assertThat(service.isAuthorized(auth, "READER")).isTrue();
+        assertThat(service.isAuthorized(auth, List.of("READER", "CONTRIBUTOR"))).isTrue();
+        assertThat(service.isAuthorized(auth, "ADMIN")).isFalse();
+        assertThat(service.isAuthorized(groups("/OPENFILZ/ADMIN"), "ADMIN")).isFalse();
+        for (Object bad : List.of("ADMIN", Map.of("ADMIN", true), List.of("ADMIN", 3))) {
+            var malformed = Jwt.withTokenValue("test").header("alg", "RS256").claim("roles", bad).build();
+            assertThat(service.isAuthorized(new JwtAuthenticationToken(malformed), "ADMIN")).isFalse();
+        }
+    }
+
+    @Test
     void groups_fullPathUnderRootGroupGrantsTheRole() {
         SecurityServiceImpl service = service(mode(RoleTokenLookup.GROUPS, "OPENFILZ"));
 

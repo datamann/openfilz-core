@@ -369,7 +369,13 @@ Tokens intended only for another resource are rejected even if they carry matchi
 | `openfilz.security.worm-mode` | `false` | Enable WORM (write-once) mode. Ingestion (upload, new folder, copy) and reads stay open; deletes and in-place updates are refused. Requires `openfilz.calculate-checksum=true` and `openfilz.security.no-auth=false`; compatible with `openfilz.features.custom-access` since 1.3.19. |
 | `openfilz.security.worm-retention` | — | **Mandatory when `worm-mode=true` and `storage.type=minio`.** ISO-8601 period (e.g. `P10Y`) written on every object as an S3 Object Lock retention in `COMPLIANCE` mode. The API refuses to start without it: dropping the old blanket legal hold without a retention would leave objects deletable at the storage layer. Legal hold is no longer set automatically — it is reserved for an explicit evidentiary freeze. |
 
-#### Role lookup mode (REALM_ACCESS or GROUPS)
+#### Role lookup mode (REALM_ACCESS, GROUPS or CLAIMS)
+
+- **`CLAIMS`** — provider-neutral top-level JSON array `roles`, for example `{"roles":["READER"]}`.
+  Set `OPENFILZ_SECURITY_ROLE_TOKEN_LOOKUP=CLAIMS`. This mode reads neither realm roles nor groups.
+  It changes role extraction only; it does not enable tenant isolation or grant document access.
+  A matching frontend must also support `CLAIMS` before enabling it for browser users.
+
 
 - **`REALM_ACCESS`** (default) — a user holds a role when the realm role of that name
   (`READER`, `CONTRIBUTOR`, …) is in the token's `realm_access.roles` claim. Assign realm roles
