@@ -1,0 +1,191 @@
+# Dokploy: Git provider, Docker Compose mode, build from repository root.
+# Configure domains in Dokploy's Domains tab; no host ports or hand-written Traefik routers.
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: openfilz
+      POSTGRES_USER: openfilz
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - api-database:/var/lib/postgresql/data
+    networks: [private]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U openfilz -d openfilz"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  minio:
+    image: ${MINIO_IMAGE:-ghcr.io/openfilz/minio:RELEASE.2026-12-10T19-06-49Z}
+    restart: unless-stopped
+    command: [server, /data, --console-address, ':9001']
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-openfilz-test}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:?Set MINIO_SECRET_KEY}
+    volumes:
+      - documents:/data
+    networks:
+      private:
+        aliases: [object-store]
+    healthcheck:
+      test: [CMD, curl, -fsS, http://localhost:9000/minio/health/live]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  opensearch:
+    image: ${OPENSEARCH_IMAGE:-opensearchproject/opensearch:3.10.0}
+    restart: unless-stopped
+    mem_limit: ${OPENSEARCH_MEM_LIMIT:-1536m}
+    environment:
+      discovery.type: single-node
+      # Small test deployment: avoid requiring host vm.max_map_count changes.
+      node.store.allow_mmap: 'false'
+      OPENSEARCH_JAVA_OPTS: ${OPENSEARCH_JAVA_OPTS:--Xms512m -Xmx512m}
+      DISABLE_INSTALL_DEMO_CONFIG: 'true'
+      DISABLE_SECURITY_PLUGIN: 'true'
+      DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI: 'true'
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    volumes:
+      - search-index:/usr/share/opensearch/data
+    # No published port or Dokploy network: only the API's private network.
+    networks: [private]
+    healthcheck:
+      test: [CMD, curl, -fsS, 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s']
+      interval: 10s
+      timeout: 10s
+      retries: 18
+      start_period: 60s
+
+  cache-init:
+    image: busybox:1.37
+    command: [sh, -ec, 'chown 10001:10001 /cache']
+    volumes:
+      - model-cache:/cache
+    networks: [private]
+    restart: 'no'
+
+  openfilz-api:
+    build:
+      context: ../../../..
+      dockerfile: deploy/docker-compose/dokploy/testing/Dockerfile.api
+    restart: unless-stopped
+    expose: ['8080']
+    environment:
+      SERVER_PORT: '8080'
+      DB_HOST: postgres
+      DB_NAME: openfilz
+      DB_USER: openfilz
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      OPENFILZ_SECURITY_NO_AUTH: ${OPENFILZ_SECURITY_NO_AUTH:-false}
+      # Loopback fallback is unused in no-auth mode; set SSO_ISSUER_URL for SSO.
+      KEYCLOAK_REALM_URL: ${SSO_ISSUER_URL:-http://localhost:8180/realms/openfilz}
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: ${SSO_JWK_SET_URI:-${SSO_ISSUER_URL:-http://localhost:8180/realms/openfilz}/protocol/openid-connect/certs}
+      OPENFILZ_JWT_ISSUER: ${SSO_ISSUER_URL:-http://localhost:8180/realms/openfilz}
+      OPENFILZ_JWT_AUDIENCES: ${SSO_API_AUDIENCE:-openfilz-api}
+      OPENFILZ_SECURITY_ROLE_TOKEN_LOOKUP: ${SSO_ROLE_TOKEN_LOOKUP:-GROUPS}
+      OPENFILZ_SECURITY_ROOT_GROUP: ${SSO_ROOT_GROUP:-OPENFILZ}
+      OPENFILZ_SECURITY_CORS_ALLOWED_ORIGINS: ${PUBLIC_SCHEME:-https}://${WEB_HOSTNAME:?Set WEB_HOSTNAME}
+      OPENFILZ_SECURITY_CORS_ALLOWED_HEADERS: ${OPENFILZ_SECURITY_CORS_ALLOWED_HEADERS:-}
+      OPENFILZ_FULLTEXT_ACTIVE: ${OPENFILZ_FULLTEXT_ACTIVE:-true}
+      OPENFILZ_FULLTEXT_OPENSEARCH_HOST: opensearch
+      OPENFILZ_FULLTEXT_OPENSEARCH_PORT: '9200'
+      OPENFILZ_FULLTEXT_OPENSEARCH_SCHEME: http
+      OPENFILZ_FULLTEXT_OPENSEARCH_USERNAME: ''
+      OPENFILZ_FULLTEXT_OPENSEARCH_PASSWORD: ''
+      STORAGE_TYPE: minio
+      MINIO_ENDPOINT: http://object-store:9000
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-openfilz-test}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?Set MINIO_SECRET_KEY}
+      MINIO_BUCKET_NAME: openfilz-test
+      STORAGE_MINIO_VERSIONING_ENABLED: 'true'
+      OPENFILZ_INTERNAL_API_BASE_URL: http://api-internal:8080
+      OPENFILZ_PUBLIC_API_BASE_URL: ${PUBLIC_SCHEME:-https}://${API_HOSTNAME:?Set API_HOSTNAME}
+      OPENFILZ_WEB_PUBLIC_BASE_URL: ${PUBLIC_SCHEME:-https}://${WEB_HOSTNAME:?Set WEB_HOSTNAME}/
+      API_ROOT_URL: ${PUBLIC_SCHEME:-https}://${API_HOSTNAME:?Set API_HOSTNAME}/
+      OPENFILZ_CALCULATECHECKSUM: 'true'
+      OPENFILZ_SOFTDELETE_ACTIVE: 'true'
+      OPENFILZ_QUOTA_FILE_UPLOAD: ${OPENFILZ_QUOTA_FILE_UPLOAD:-200}
+      OPENFILZ_QUOTA_USER: ${OPENFILZ_QUOTA_USER:-2048}
+      OPENFILZ_QUOTA_TOTAL: ${OPENFILZ_QUOTA_TOTAL:-4096}
+      TUS_ENABLED: 'true'
+      OPENFILZ_WORKFLOWS_ACTIVE: ${OPENFILZ_WORKFLOWS_ACTIVE:-true}
+      OPENFILZ_SIGNATURE_ACTIVE: ${OPENFILZ_SIGNATURE_ACTIVE:-true}
+      OPENFILZ_MCP_ACTIVE: ${OPENFILZ_MCP_ACTIVE:-false}
+      OPENFILZ_MCP_AUTHORIZATION_SERVER_URL: ${SSO_ISSUER_URL:-http://localhost:8180/realms/openfilz}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_AUTH: ${SMTP_AUTH:-true}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+      OPENFILZ_AI_ACTIVE: ${OPENFILZ_AI_ACTIVE:-false}
+      OPENFILZ_AI_MODEL: ${OPENFILZ_AI_MODEL:-}
+      OPENFILZ_AI_API_KEY: ${OPENFILZ_AI_API_KEY:-}
+      OPENFILZ_AI_OLLAMA_DEFAULT: 'false'
+      OPENFILZ_AI_ALLOWED_BASE_URLS: ${OPENFILZ_AI_ALLOWED_BASE_URLS:-}
+      TRANSFORMERS_EMBEDDING_ENABLED: ${OPENFILZ_AI_ACTIVE:-false}
+      TRANSFORMERS_EMBEDDING_CACHE_DIR: /var/lib/openfilz/cache
+      AI_USER_SETTINGS_ENABLED: ${AI_USER_SETTINGS_ENABLED:-false}
+      AI_SETTINGS_ENCRYPTION_KEY: ${AI_SETTINGS_ENCRYPTION_KEY:-}
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xms128m -Xmx1536m}
+    volumes:
+      - model-cache:/var/lib/openfilz/cache
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      opensearch:
+        condition: service_healthy
+      cache-init:
+        condition: service_completed_successfully
+    networks:
+      private:
+        aliases: [api-internal]
+      dokploy:
+    healthcheck:
+      test: [CMD, curl, -fsS, http://localhost:8080/actuator/health]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 120s
+
+  openfilz-web:
+    # The upstream web image is currently published for amd64 only.
+    platform: ${OPENFILZ_WEB_PLATFORM:-linux/amd64}
+    image: ${OPENFILZ_WEB_IMAGE:-ghcr.io/openfilz/openfilz-web:latest}
+    restart: unless-stopped
+    expose: ['8080']
+    environment:
+      NG_APP_API_URL: ${PUBLIC_SCHEME:-https}://${API_HOSTNAME:?Set API_HOSTNAME}/api/v1
+      NG_APP_GRAPHQL_URL: ${PUBLIC_SCHEME:-https}://${API_HOSTNAME:?Set API_HOSTNAME}/graphql/v1
+      NG_APP_AUTHENTICATION_ENABLED: ${NG_APP_AUTHENTICATION_ENABLED:-true}
+      NG_APP_AUTHENTICATION_AUTHORITY: ${SSO_ISSUER_URL:-http://localhost:8180/realms/openfilz}
+      NG_APP_AUTHENTICATION_CLIENT_ID: ${SSO_CLIENT_ID:-openfilz-web}
+      NG_APP_ROLE_TOKEN_LOOKUP: ${SSO_ROLE_TOKEN_LOOKUP:-GROUPS}
+      NG_APP_ROOT_GROUP: ${SSO_ROOT_GROUP:-OPENFILZ}
+      NG_APP_ONLYOFFICE_ENABLED: 'false'
+      NG_APP_STORAGE_MINIO_VERSIONING_ENABLED: 'true'
+    depends_on:
+      openfilz-api:
+        condition: service_healthy
+    networks: [dokploy]
+
+volumes:
+  api-database:
+  documents:
+  model-cache:
+  search-index:
+
+networks:
+  private:
+  dokploy:
+    external: true
+    name: ${DOKPLOY_NETWORK:-dokploy-network}

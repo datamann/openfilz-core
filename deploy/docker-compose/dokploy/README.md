@@ -2,6 +2,8 @@
 
 Deploy OpenFilz with Keycloak authentication and OnlyOffice document editing on [Dokploy](https://dokploy.com/).
 
+To test the code from this repository branch with a source-built API, external SSO and no host-file setup, use the [Dokploy test stack](testing/README.md).
+
 ## Services Included
 
 | Service | Description | Default Domain |
