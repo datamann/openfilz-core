@@ -96,3 +96,9 @@ back this test reset, restore those values and redeploy the original
 `compose.yaml`; its old database volume remains available. After verification,
 remove only the retired OpenFile database volume if desired. Include the new
 OpenFile database in backups of the shared PostgreSQL instance.
+
+## Architecture
+
+See [Protokollflyt/OpenFile architecture](../../../../docs/architecture/protocolflow/README.md)
+for deployment and sign-in diagrams, data ownership, network routes and backup
+responsibilities in the shared PostgreSQL setup.
