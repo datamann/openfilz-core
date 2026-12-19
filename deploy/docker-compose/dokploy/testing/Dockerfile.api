@@ -4,9 +4,9 @@ WORKDIR /workspace
 COPY pom.xml ./pom.xml
 COPY openfilz-api/pom.xml ./openfilz-api/pom.xml
 COPY openfilz-api/src/main ./openfilz-api/src/main
-# Build just the API, with an explicit repackage goal: its normal repackage phase is later than package.
+# The executable classifier is produced at post-integration-test, reached by verify.
 RUN --mount=type=cache,id=openfilz-maven,target=/root/.m2,sharing=locked \
-    mvn -B -ntp -f openfilz-api/pom.xml -DskipTests -Dmaven.test.skip=true package spring-boot:repackage
+    mvn -B -ntp -f openfilz-api/pom.xml -DskipTests -DskipITs -Dmaven.test.skip=true verify
 
 FROM eclipse-temurin:25-jre-noble
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
@@ -14,7 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
     && groupadd --gid 10001 openfilz \
     && useradd --uid 10001 --gid 10001 --no-create-home openfilz
 WORKDIR /app
-COPY --from=build --chown=10001:10001 /workspace/openfilz-api/target/*.jar /app/app.jar
+COPY --from=build --chown=10001:10001 /workspace/openfilz-api/target/*-exec.jar /app/app.jar
 USER 10001:10001
 EXPOSE 8080
 ENTRYPOINT ["java", "-XX:-UseBASE64Intrinsics", "-jar", "/app/app.jar"]
