@@ -97,6 +97,17 @@ back this test reset, restore those values and redeploy the original
 remove only the retired OpenFile database volume if desired. Include the new
 OpenFile database in backups of the shared PostgreSQL instance.
 
+### Sikkerhetslogger
+
+Arkiv-API-et skriver `archive_denied` ved 401/403 og øvrige 4xx/5xx etter
+sikkerhetskontrollen, inkludert maskerte 404 og utilgjengelig policy (503).
+Felt er status, fast rutekategori og verifiserte aktør-/arbeidsområde-UUID-er.
+Uverifiserte avslag har anonym aktør. Rå URL, query, token, filnavn og søketekst
+utelates. Godkjent tilgang blir fortsatt registrert i eksisterende databaseaudit.
+Docker-loggene roteres (10 MB × 3 per tjeneste); samle dem eksternt hvis lengre
+oppbevaring/varsling er nødvendig. Ikke aktiver HTTP wire-/request-debuglogging
+for å feilsøke autentisering i drift.
+
 ## Architecture
 
 See [Protokollflyt/OpenFile architecture](../../../../docs/architecture/protocolflow/README.md)

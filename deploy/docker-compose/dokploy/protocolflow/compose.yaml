@@ -18,6 +18,11 @@ services:
       interval: 5s
       timeout: 3s
       retries: 30
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     restart: unless-stopped
   storage-owner:
     image: busybox:1.37
@@ -61,6 +66,11 @@ services:
       start_period: 30s
       retries: 30
     mem_limit: 1200m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     restart: unless-stopped
   openfile-api:
     user: 10001:10001
@@ -141,6 +151,11 @@ services:
     security_opt:
     - no-new-privileges:true
     mem_limit: 1400m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     restart: unless-stopped
     build:
       context: ../../../..
