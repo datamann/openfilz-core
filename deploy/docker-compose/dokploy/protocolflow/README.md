@@ -107,3 +107,9 @@ utelates. Godkjent tilgang blir fortsatt registrert i eksisterende databaseaudit
 Docker-loggene roteres (10 MB × 3 per tjeneste); samle dem eksternt hvis lengre
 oppbevaring/varsling er nødvendig. Ikke aktiver HTTP wire-/request-debuglogging
 for å feilsøke autentisering i drift.
+
+## Architecture
+
+See [Protokollflyt/OpenFile architecture](../../../../docs/architecture/protocolflow/README.md)
+for deployment and sign-in diagrams, data ownership, network routes and backup
+responsibilities in the shared PostgreSQL setup.
