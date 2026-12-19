@@ -1,5 +1,18 @@
 # Dedicated Protokollflyt archive API on Dokploy
 
+### Isolert nettverksprofil
+
+`compose.isolated.yaml` er et alternativ for samme eksisterende Dokploy-app med
+samme service-/volumnavn og delt PostgreSQL. API-et kobles bare til
+`protocolflow-api`, `protocolflow-db` og det private søkenettet. Ingen offentlig
+port/domain eller dokploy-network brukes. Databasen må allerede være tilkoblet
+protocolflow-db med uendret DB-vertsnavn/rolle/database.
+
+Følg den koordinerte [migreringsveiledningen i Protokollflyt](https://github.com/datamann/protocolflow/blob/development/deploy/dokploy-openfile/ISOLATION.md)
+før bytte. Ikke fjern gamle DB-nett før begge API-er er testet. Behold eksisterende
+Dokploy-appnavn slik at dokument- og søkevolumer ikke skifter identitet.
+
+
 Create a NEW Compose application from `datamann/openfilz-core` using
 `./deploy/docker-compose/dokploy/protocolflow/compose.yaml`. This builds the API
 from this repository and creates new, project-scoped PostgreSQL, filesystem and
@@ -96,15 +109,3 @@ back this test reset, restore those values and redeploy the original
 `compose.yaml`; its old database volume remains available. After verification,
 remove only the retired OpenFile database volume if desired. Include the new
 OpenFile database in backups of the shared PostgreSQL instance.
-
-### Isolert nettverksprofil
-
-`compose.isolated.yaml` er et alternativ for samme eksisterende Dokploy-app med
-samme service-/volumnavn og delt PostgreSQL. API-et kobles bare til
-`protocolflow-api`, `protocolflow-db` og det private søkenettet. Ingen offentlig
-port/domain eller dokploy-network brukes. Databasen må allerede være tilkoblet
-protocolflow-db med uendret DB-vertsnavn/rolle/database.
-
-Følg den koordinerte [migreringsveiledningen i Protokollflyt](https://github.com/datamann/protocolflow/blob/development/deploy/dokploy-openfile/ISOLATION.md)
-før bytte. Ikke fjern gamle DB-nett før begge API-er er testet. Behold eksisterende
-Dokploy-appnavn slik at dokument- og søkevolumer ikke skifter identitet.
