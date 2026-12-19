@@ -1,0 +1,148 @@
+# Opt-in isolated deployment; follow deploy/dokploy-openfile/ISOLATION.md in protocolflow first.
+services:
+  storage-owner:
+    image: busybox:1.37
+    user: 0:0
+    command:
+    - chown
+    - 10001:10001
+    - /storage
+    volumes:
+    - openfile-storage:/storage
+    network_mode: none
+    cap_drop:
+    - ALL
+    cap_add:
+    - CHOWN
+    security_opt:
+    - no-new-privileges:true
+    restart: 'no'
+  search:
+    image: ${OPENFILE_SEARCH_IMAGE:-opensearchproject/opensearch:3.10.0}
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: 'true'
+      DISABLE_INSTALL_DEMO_CONFIG: 'true'
+      OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+      node.store.allow_mmap: 'false'
+    volumes:
+    - openfile-search:/usr/share/opensearch/data
+    networks:
+    - private
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - curl --fail --silent http://127.0.0.1:9200/_cluster/health >/dev/null
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 30
+    mem_limit: 1200m
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+  openfile-api:
+    user: 10001:10001
+    environment:
+      DB_HOST: ${OPENFILE_DB_HOST:?Set the existing PostgreSQL hostname}
+      DB_PORT: ${OPENFILE_DB_PORT:-5432}
+      DB_NAME: ${OPENFILE_DB_NAME:?Set a separate OpenFile database}
+      DB_USER: ${OPENFILE_DB_USER:?Set a separate OpenFile database user}
+      DB_PASSWORD: ${OPENFILE_DB_PASSWORD:?Set OPENFILE_DB_PASSWORD}
+      SERVER_PORT: '8081'
+      OPENFILZ_JWT_ISSUER: ${PROTOCOLFLOW_PUBLIC_URL:?Set the existing Protokollflyt HTTPS URL}
+      OPENFILZ_JWT_AUDIENCES: openfilz-api
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://pf-archive-authority:8080/oauth2/jwks
+      OPENFILZ_SECURITY_NO_AUTH: 'false'
+      OPENFILZ_SECURITY_CUSTOM_ROLES: 'false'
+      OPENFILZ_SECURITY_ROLE_TOKEN_LOOKUP: CLAIMS
+      OPENFILZ_ARCHIVE_ENABLED: 'true'
+      OPENFILZ_ARCHIVE_INGEST_ENABLED: 'true'
+      OPENFILZ_ARCHIVE_INGEST_CLIENT_ID: protocolflow-archive-worker
+      OPENFILZ_ARCHIVE_POLICY_ALLOW_INTERNAL_HTTP: 'true'
+      OPENFILZ_ARCHIVE_POLICY_TOKEN_URI: http://pf-archive-authority:8080/oauth2/token
+      OPENFILZ_ARCHIVE_POLICY_AUTHORIZATION_URI: http://pf-archive-authority:8080/api/internal/openfile/authorization
+      OPENFILZ_ARCHIVE_POLICY_INGESTION_URI: http://pf-archive-authority:8080/api/internal/openfile/ingestion
+      OPENFILZ_ARCHIVE_POLICY_CLIENT_ID: openfilz-policy
+      OPENFILZ_ARCHIVE_POLICY_CLIENT_SECRET: ${ARCHIVE_POLICY_SECRET:?Set ARCHIVE_POLICY_SECRET}
+      STORAGE_TYPE: local
+      STORAGE_LOCAL_BASE_PATH: /data/openfile
+      OPENFILZ_FULL_TEXT_ACTIVE: 'true'
+      OPENFILZ_FULL_TEXT_DEFAULT_INDEX: protocolflow-archive
+      OPENFILZ_FULL_TEXT_CONTENT_LANGUAGES: en
+      OPENFILZ_FULL_TEXT_OPENSEARCH_HOST: search
+      OPENFILZ_FULL_TEXT_OPENSEARCH_PORT: '9200'
+      OPENFILZ_FULL_TEXT_OPENSEARCH_SCHEME: http
+      OPENFILZ_AI_ACTIVE: 'false'
+      OPENFILZ_MCP_ACTIVE: 'false'
+      OPENFILZ_WORKFLOWS_ACTIVE: 'false'
+      OPENFILZ_THUMBNAILS_ACTIVE: 'false'
+      ONLYOFFICE_ENABLED: 'false'
+      SPRING_GRAPHQL_GRAPHIQL_ENABLED: 'false'
+      LOGGING_LEVEL_ORG_OPENFILZ: INFO
+      JAVA_TOOL_OPTIONS: -Xmx1024m
+    volumes:
+    - openfile-storage:/data/openfile
+    networks:
+      private: null
+      database: null
+      api:
+        aliases:
+        - openfile-archive-api
+    depends_on:
+      search:
+        condition: service_healthy
+      storage-owner:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+      - CMD
+      - bash
+      - -ec
+      - 'exec 3<>/dev/tcp/127.0.0.1/8081
+
+        printf ''GET /actuator/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n'' >&3
+
+        head -n 1 <&3 | grep -q '' 200 ''
+
+        '
+      interval: 10s
+      timeout: 5s
+      start_period: 90s
+      retries: 30
+    read_only: true
+    tmpfs:
+    - /tmp
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    mem_limit: 1400m
+    restart: unless-stopped
+    build:
+      context: ../../../..
+      dockerfile: deploy/docker-compose/dokploy/testing/Dockerfile.api
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+volumes:
+  openfile-storage: {}
+  openfile-search: {}
+networks:
+  private:
+    internal: true
+  api:
+    external: true
+    name: protocolflow-api
+  database:
+    external: true
+    name: protocolflow-db
