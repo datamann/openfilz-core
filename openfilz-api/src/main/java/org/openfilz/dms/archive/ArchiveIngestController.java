@@ -55,7 +55,7 @@ public class ArchiveIngestController {
     private void validate(ArchivePolicyClient.Ingestion metadata,UUID workspace,OidcActor service) {
         try {
             if(!workspace.equals(metadata.workspaceId()) || !service.issuer().equals(metadata.initiatorIssuer()) || metadata.meetingId()==null || metadata.sourceId()==null
-                    || metadata.initiatorId()==null || metadata.sourceVersion()<1 || !ArchiveDocumentKind.valueOf(metadata.kind()).immutableArtifact()
+                    || metadata.initiatorId()==null || metadata.sourceVersion()<1 || !(ArchiveDocumentKind.valueOf(metadata.kind()).immutableArtifact() || ArchiveDocumentKind.valueOf(metadata.kind()) == ArchiveDocumentKind.MEETING_ATTACHMENT)
                     || !ArchiveStoredUploads.validFilename(metadata.filename()) || metadata.checksum()==null || !metadata.checksum().matches("[0-9a-f]{64}"))
                 throw new IllegalArgumentException("Invalid verified source");
         }catch(IllegalArgumentException | NullPointerException invalid){throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Invalid ingestion policy");}
@@ -67,7 +67,8 @@ public class ArchiveIngestController {
     private Mono<UUID> create(ArchivePolicyClient.Ingestion metadata,OidcActor service,FilePart original) {
         FilePart file=new FilePart() {
             public String name(){return original.name();} public String filename(){return metadata.filename();}
-            public HttpHeaders headers(){var headers=new HttpHeaders();headers.setContentType(MediaType.APPLICATION_PDF);return headers;}
+            public HttpHeaders headers(){var headers=new HttpHeaders();headers.setContentType(ArchiveDocumentKind.valueOf(metadata.kind()) == ArchiveDocumentKind.MEETING_ATTACHMENT
+                    ? org.springframework.http.MediaTypeFactory.getMediaType(metadata.filename()).orElse(MediaType.APPLICATION_OCTET_STREAM) : MediaType.APPLICATION_PDF);return headers;}
             public Flux<DataBuffer> content(){return original.content();} public Mono<Void> delete(){return original.delete();}
             public Mono<Void> transferTo(Path path){return original.transferTo(path);}
         };

@@ -91,6 +91,31 @@ class ArchiveIngestControllerTest {
             .claim("scope",List.of("archive.ingest")).claim("archive_job",job.toString()).claim("archive_lease",lease.toString()).claim("workspace_id",workspace.toString()).build();}
     long count(String table) {return database.sql("SELECT count(*) AS count FROM "+table).map(row->row.get("count",Long.class)).one().block();}
     UUID ingest(byte[] bytes) {return controller.ingest(jwt("protocolflow-archive-worker"),job,file(bytes)).block().getBody().id();}
+    @Test void meetingAttachmentUsesVerifiedFilenameAndOriginalBytesWithoutBroadeningAnnualAccess() {
+        byte[] bytes="original office bytes".getBytes(StandardCharsets.UTF_8);
+        metadata=new ArchivePolicyClient.Ingestion(job,lease,workspace,meeting,"MEETING_ATTACHMENT",source,1,"budget.xlsx",checksum(bytes),issuer,initiator);
+        when(policy.ingestion(job,lease)).thenReturn(Mono.just(metadata));
+        UUID id=ingest(bytes);
+        assertThat(ingest(bytes)).isEqualTo(id);
+        var origin=origins.find(workspace,id).block();
+        assertThat(origin.kind()).isEqualTo(ArchiveDocumentKind.MEETING_ATTACHMENT);
+        assertThat(origin.sourceId()).isEqualTo(source);
+        assertThat(origin.sourceVersion()).isEqualTo(1);
+        assertThat(objects.get(rows.get(id).getStoragePath())).isEqualTo(bytes);
+        var captured=org.mockito.ArgumentCaptor.forClass(FilePart.class);
+        verify(documents).uploadDocument(captured.capture(),isNull(),isNull(),eq(Map.of()),eq(true));
+        assertThat(captured.getValue().filename()).isEqualTo("budget.xlsx");
+        assertThat(captured.getValue().headers().getContentType().toString()).isEqualTo("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        var scope=new ArchivePolicyClient.Snapshot(workspace,UUID.randomUUID(),UUID.randomUUID(),"Workspace","Reader",false,false,List.of(meeting),List.of());
+        assertThat(scope.allows(origin)).isFalse();
+        assertThat(count("documents")).isEqualTo(1);
+    }
+    @Test void workerCannotIngestWorkingDocuments() {
+        metadata=new ArchivePolicyClient.Ingestion(job,lease,workspace,meeting,"WORKING_DOCUMENT",source,1,"notes.docx",checksum(approved),issuer,initiator);
+        when(policy.ingestion(job,lease)).thenReturn(Mono.just(metadata));
+        assertThatThrownBy(()->ingest(approved)).isInstanceOf(ResponseStatusException.class);
+        verifyNoInteractions(documents);
+    }
     @Test void oauthStandardSpaceDelimitedScopesAlsoRemainSupported() {
         var token=Jwt.withTokenValue("verified-machine-token").header("alg","RS256").issuer(issuer).subject("protocolflow-archive-worker")
                 .claim("scope","archive.ingest archive.read").claim("archive_job",job.toString()).claim("archive_lease",lease.toString()).claim("workspace_id",workspace.toString()).build();
